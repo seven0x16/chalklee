@@ -22,5 +22,6 @@ export async function snapshotConversionSource(rootPath: string, request: StartC
   const snapshot = source;
   // Continuing from a result's saved progress updates that result; converting again may name the paper to update.
   const into = typeof request.into === "string" ? request.into : history ? request.retryOf : undefined;
-  return { workspaceRoot, source, snapshot, sourceHash, ...(history ? { retryOf: request.retryOf } : {}), ...(into ? { into } : {}) };
+  const ruleSchemeId = typeof request.ruleSchemeId === "string" && request.ruleSchemeId ? request.ruleSchemeId : undefined;
+  return { workspaceRoot, source, snapshot, sourceHash, ...(history ? { retryOf: request.retryOf } : {}), ...(into ? { into } : {}), ...(ruleSchemeId ? { ruleSchemeId } : {}) };
 }

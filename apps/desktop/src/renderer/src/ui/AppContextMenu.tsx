@@ -7,26 +7,31 @@ export interface AppContextMenuItem extends AppSelectOption {
   separatorBefore?: boolean;
   shortcut?: string;
   tone?: "danger";
-  onSelect(): void;
+  /** A second level opened at this item, such as the conversion schemes. */
+  submenu?: readonly AppContextMenuItem[];
+  onSelect?(): void;
 }
 
 /** An action menu at a pointer/keyboard anchor, sharing AppSelect's theme and navigation. */
-export function AppContextMenu({ x, y, label, items, onClose }: {
+export function AppContextMenu({ x, y, label, items, onClose, nested = false }: {
   x: number;
   y: number;
   label: string;
   items: readonly AppContextMenuItem[];
   onClose(restoreFocus?: boolean): void;
+  /** A second level: it stays open while its own menu does, and closes with it. */
+  nested?: boolean;
 }) {
   const id = useId();
   const menuRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef({ text: "", time: 0 });
   const [activeIndex, setActiveIndex] = useState(() => nextAppSelectOption(items, -1, 1));
+  const [submenu, setSubmenu] = useState<{ index: number; x: number; y: number } | undefined>();
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu) return;
-    window.dispatchEvent(new CustomEvent(APP_MENU_OPEN_EVENT, { detail: id }));
+    if (!nested) window.dispatchEvent(new CustomEvent(APP_MENU_OPEN_EVENT, { detail: id }));
     menu.popover = "manual";
     menu.showPopover();
     // Grow past the usual width when a label needs it, so items such as a conversion count stay readable.
@@ -37,7 +42,7 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
     Object.assign(menu.style, { left: `${position.left}px`, top: `${position.top}px`, width: `${position.width}px`, maxHeight: `${position.maxHeight}px` });
     menu.focus({ preventScroll: true });
     return () => { if (menu.matches(":popover-open")) menu.hidePopover(); };
-  }, [id, x, y]);
+  }, [id, x, y, nested]);
 
   useLayoutEffect(() => {
     menuRef.current?.querySelector<HTMLElement>(`[data-option-index="${activeIndex}"]`)?.scrollIntoView({ block: "nearest" });
@@ -45,9 +50,13 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
 
   useEffect(() => {
     const outside = (event: Event) => {
-      if (!menuRef.current?.contains(event.target as Node)) onClose();
+      const target = event.target as Node | null;
+      if (menuRef.current?.contains(target)) return;
+      // A click inside another menu belongs to that menu: a second level sits outside this one's element.
+      if ((target as Element | null)?.closest?.(".app-context-menu")) return;
+      onClose();
     };
-    const otherMenu = (event: Event) => { if ((event as CustomEvent<string>).detail !== id) onClose(); };
+    const otherMenu = (event: Event) => { if (!nested && (event as CustomEvent<string>).detail !== id) onClose(); };
     const close = () => onClose();
     document.addEventListener("pointerdown", outside, true);
     window.addEventListener("scroll", outside, true);
@@ -61,13 +70,25 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
       window.removeEventListener("blur", close);
       window.removeEventListener(APP_MENU_OPEN_EVENT, otherMenu);
     };
-  }, [id, onClose]);
+  }, [id, onClose, nested]);
+
+  const openSubmenu = (index: number, element: HTMLElement) => {
+    if (!items[index]?.submenu?.length) return;
+    const rect = element.getBoundingClientRect();
+    setSubmenu(current => current?.index === index ? current : { index, x: rect.right - 4, y: rect.top });
+  };
 
   const commit = (index: number) => {
     const item = items[index];
     if (!item || item.disabled) return;
+    // A second level opens instead of acting: the action is the item the teacher picks inside it.
+    if (item.submenu?.length) {
+      const element = menuRef.current?.querySelector<HTMLElement>(`[data-option-index="${index}"]`);
+      if (element) openSubmenu(index, element);
+      return;
+    }
     onClose(true);
-    item.onSelect();
+    item.onSelect?.();
   };
 
   return createPortal(<div ref={menuRef} className="app-select-menu app-context-menu" role="menu" tabIndex={-1} aria-label={label}
@@ -75,9 +96,20 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
     onContextMenu={event => { event.preventDefault(); event.stopPropagation(); }}
     onMouseDown={event => event.preventDefault()}
     onClick={event => event.stopPropagation()}
-    onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) onClose(); }}
+    onBlur={event => {
+      const next = event.relatedTarget as Element | null;
+      if (!next || event.currentTarget.contains(next) || next.closest?.(".app-context-menu")) return;
+      onClose();
+    }}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.keyCode === 229 || event.metaKey || event.ctrlKey) return;
+      if (event.key === "ArrowLeft" && nested) { event.preventDefault(); event.stopPropagation(); onClose(true); return; }
+      if (event.key === "ArrowRight" && items[activeIndex]?.submenu?.length) {
+        event.preventDefault(); event.stopPropagation();
+        const element = menuRef.current?.querySelector<HTMLElement>(`[data-option-index="${activeIndex}"]`);
+        if (element) openSubmenu(activeIndex, element);
+        return;
+      }
       if (["Escape", "Tab"].includes(event.key)) {
         event.preventDefault(); event.stopPropagation(); onClose(true); return;
       }
@@ -103,11 +135,16 @@ export function AppContextMenu({ x, y, label, items, onClose }: {
     {items.map((item, index) => <div key={item.value} role="none">
       {item.separatorBefore ? <div className="app-context-menu-separator" role="separator" /> : null}
       <button type="button" className="app-select-option" role="menuitem" tabIndex={-1} id={`${id}-item-${index}`}
-        data-option-index={index} data-action={item.value} data-highlighted={index === activeIndex} data-tone={item.tone} disabled={item.disabled}
-        onPointerMove={() => { if (!item.disabled) setActiveIndex(index); }}
+        data-option-index={index} data-action={item.value} data-highlighted={index === activeIndex} data-tone={item.tone}
+        data-submenu={item.submenu?.length ? "true" : undefined} disabled={item.disabled}
+        aria-haspopup={item.submenu?.length ? "menu" : undefined} aria-expanded={item.submenu?.length ? submenu?.index === index : undefined}
+        onPointerMove={event => { if (item.disabled) return; setActiveIndex(index); openSubmenu(index, event.currentTarget); }}
         onClick={() => commit(index)}>
         {item.icon}<span>{item.label}</span>{item.shortcut ? <kbd className="app-context-menu-shortcut" aria-hidden="true">{item.shortcut}</kbd> : null}
+        {item.submenu?.length ? <span className="app-context-menu-submenu-arrow" aria-hidden="true">›</span> : null}
       </button>
     </div>)}
+    {submenu ? <AppContextMenu x={submenu.x} y={submenu.y} nested label={`${label}·${items[submenu.index]?.label ?? ""}`}
+      items={items[submenu.index].submenu!} onClose={() => setSubmenu(undefined)} /> : null}
   </div>, document.body);
 }

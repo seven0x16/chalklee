@@ -223,6 +223,15 @@ describe("ChalkLee toolbar formatting presets", () => {
     expect(localLabels.indexOf("苹方")).toBeLessThan(localLabels.indexOf("Helvetica Neue"));
   });
 
+  it("leads with the face the app settings chose, so the default is the first item", () => {
+    // What the settings' 中文字体 puts in a document that follows the app defaults: 楷体 in front of Times.
+    const shown = ["Times New Roman", "Kaiti SC", "KaiTi", "STKaiti", "serif"];
+    const { options } = chalkLeeFontFamilyOptions(shown, "", [], "chinese");
+    expect(options[0]).toMatchObject({ value: shown.join(", "), label: "楷体" });
+    // The preset it stands for is not listed a second time.
+    expect(options.filter(item => item.label === "楷体")).toHaveLength(1);
+  });
+
   it("shows the Latin face when the caret or selection is on English text or digits", () => {
     expect(chalkLeeTextFontScript("已知 ABC", " 和")).toBe("latin");
     expect(chalkLeeTextFontScript("已知 ABC ", "和")).toBe("latin");

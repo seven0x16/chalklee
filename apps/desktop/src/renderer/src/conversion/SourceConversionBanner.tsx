@@ -1,4 +1,4 @@
-import { canSkipConversion, documentKindLabel } from "../../../shared/document/kinds";
+import { canSkipConversion, documentKindLabel, isMarkdownKind } from "../../../shared/document/kinds";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { AlertCircle, ArrowRight, Check, Clock3, Copy, LoaderCircle, Unplug } from "lucide-react";
 import type { McpSettingsView } from "../../../shared/settings/app";
@@ -24,7 +24,7 @@ export const externalConnectionOf = (view: Pick<McpSettingsView, "enabled" | "er
  * Two ways to convert, told apart by who does the work: "用 ChalkLee AI 转换" runs the built-in conversion on the model from
  * settings, "交给 WorkBuddy" copies an instruction for the person's own AI app, which converts through ChalkLee MCP.
  */
-export function SourceConversionBanner({ file, task, resultAvailable = true, disabled, conversionModel, conversionModelId, onStart, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded }: {
+export function SourceConversionBanner({ file, task, resultAvailable = true, disabled, conversionModel, conversionModelId, onStart, onLocalConvert, onEditRules, onDraftRules, onResume, onStop, onProofread, onSkipProofread, onOpenResult, onOpenDocument, onCheckConnection, onCopyInstruction, onEnableConnection, onSetUpAgent, onChooseModel, onSetConversionNeeded }: {
   file: WorkspaceFileNode; task?: ConversionTask; disabled: boolean;
   /** From a workspace scan after this task ended; history alone does not prove its result is usable. */
   resultAvailable?: boolean;
@@ -33,6 +33,11 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
   /** That model's id, to tell whether a conversion that keeps stopping would now run on another one. */
   conversionModelId?: string;
   onStart(request: StartConversionRequest): Promise<void>;
+  /** Markdown only: converts with the workspace's editable rules, without calling a model. */
+  onLocalConvert?(sourcePath: string): Promise<void>;
+  onEditRules?(): void;
+  /** Describes the cutting standard in one sentence, and converts with the rules the model derives from it. */
+  onDraftRules?(): void;
   onResume(id: string): Promise<void>;
   onStop(id: string): Promise<void>;
   /** Proofreads the finished first draft against the original, or keeps it as it is. */
@@ -150,6 +155,13 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
     if (connection === "ready") { closePrompt(true); copy(); } else setPrompt(connection);
   };
   const builtIn = conversionModel ? `ChalkLee AI 用“${conversionModel}”识别题目、公式和排版，可在“设置 → ChalkLee AI”中更换` : "需要先添加模型，点击后打开设置";
+  const localSupported = isMarkdownKind(file.extension);
+  const localBuiltIn = "不调用 AI，按“设置 → 通用 → 试题切割标记”中的规则切题；原文保持不变，生成一份新的 ChalkLee。";
+  const localButtons = localSupported && (onLocalConvert || onEditRules) ? <>
+    {onEditRules ? <button type="button" disabled={disabled || submitting} onClick={onEditRules} title="打开切题方案：什么开始一道题、什么不算题、题号怎么显示">切题方案</button> : null}
+    {onLocalConvert ? <button type="button" disabled={disabled || submitting} title={localBuiltIn}
+      onClick={() => void run(() => onLocalConvert(file.path))}>{submitting ? "正在处理" : "本地转换（规则）"}</button> : null}
+  </> : null;
   const done = !active && !submitting && !error && !unfinished && (hasResult || !!existing);
   const nextStep = task && unfinished ? conversionNextStep(task, unfinished, conversionModelId) : "continue";
   // The steps fill the line, so leaving the page is said on hover; they change every minute, so screen readers are not told each one.
@@ -180,6 +192,7 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
           <button type="button" className="primary" onClick={() => onOpenResult(task)}>打开 ChalkLee<ArrowRight size={14} aria-hidden="true" /></button>
         </>
         : (existing || earlier) && !submitting ? <>
+          {localButtons}
           <button type="button" disabled={disabled} title={`用 ChalkLee AI 再转换一次并更新这份 ChalkLee${conversionModel ? `（${conversionModel}）` : ""}；你改过的内容保留，更新前的内容保存在版本历史中`}
             onClick={() => void run(() => onStart({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, force: true, priority: true, into: (existing ?? earlier)! }))}>重新转换</button>
           <button type="button" className="primary" onClick={() => onOpenDocument((existing ?? earlier)!)}>打开 ChalkLee<ArrowRight size={14} aria-hidden="true" /></button>
@@ -188,6 +201,11 @@ export function SourceConversionBanner({ file, task, resultAvailable = true, dis
         : notNeeded ? onSetConversionNeeded ? <button type="button" disabled={disabled} title="重新计入待转换的原稿，之后可以转换"
             onClick={() => mark(true)}>需要转换</button> : null
         : <>
+          {localButtons}
+          {/* Rules are the one thing a conversion cannot guess: offer the sentence before the conversion itself. */}
+          {onDraftRules ? <button type="button" className="is-quiet" disabled={disabled || submitting}
+            title="用一句话说明怎么切题、贴几行原稿，AI 整理成规则；确认切得对以后按它转换，规则会保存成方案供以后选用"
+            onClick={onDraftRules}>按描述切题</button> : null}
           {onSetConversionNeeded && !task && canSkipConversion(file.extension) ? <button type="button" className="is-quiet" disabled={disabled || submitting} title="课本等只用来阅读的原稿：不计入待转换的原稿，也不参加批量转换；以后仍可转换"
             onClick={() => mark(false)}>不需要转换</button> : null}
           <button ref={handOffRef} type="button" disabled={disabled || submitting} aria-haspopup="dialog" aria-expanded={prompt ? true : undefined}

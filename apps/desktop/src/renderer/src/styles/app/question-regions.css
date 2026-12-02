@@ -1140,3 +1140,34 @@
   break-before: avoid;
 }
 .chalklee-paper .chalklee-editor-content [data-frame-room="true"]:has(> [data-pagination-keep-together="true"]) { break-inside: avoid; }
+
+/* Local rule recognition: alternating paper stripes mark every structured question.
+   The stripe is applied to the question wrapper so page gaps and measured spacing stay untouched. */
+.chalklee-editor-pane[data-local-recognized="true"] .chalklee-editor-content :is(.node-question, .node-questionGroup) > .chalklee-question-object {
+  border-radius: 4px;
+  background-clip: padding-box;
+  transition: background-color 140ms ease, box-shadow 140ms ease, border-left-color 140ms ease;
+}
+/* 中性微暖灰交错底纹：长时间编辑最护眼，去掉蓝相以减少屏幕冷光刺激。
+   浅 #FAFAF7 / 深 #F0F0EA 与白色页面边界感较弱，故奇数题加 2px 竖线细线作区分。 */
+.chalklee-editor-pane[data-local-recognized="true"] .chalklee-editor-content :is(.node-question, .node-questionGroup):nth-child(odd of .node-question, .node-questionGroup) > .chalklee-question-object {
+  background-color: #FAFAF7; /* 浅：中性微暖灰 */
+  border-left: 2px solid #D9D9D2; /* 奇数题左侧 2px 竖线，配合底纹区分边界 */
+}
+.chalklee-editor-pane[data-local-recognized="true"] .chalklee-editor-content :is(.node-question, .node-questionGroup):nth-child(even of .node-question, .node-questionGroup) > .chalklee-question-object {
+  background-color: #F0F0EA; /* 深：中性微暖灰 */
+  border-left: 2px solid transparent; /* 偶数题无竖线，保持布局对齐 */
+}
+.chalklee-editor-pane[data-local-recognized="true"] .chalklee-editor-content :is(.node-question, .node-questionGroup) > .chalklee-question-object:hover,
+.chalklee-editor-pane[data-local-recognized="true"] .chalklee-editor-content :is(.node-question, .node-questionGroup) > .chalklee-question-object:focus-within {
+  background-color: color-mix(in srgb, var(--cm-theme-accent) 5%, #F0F0EA); /* Slight accent on hover */
+  box-shadow: inset 3px 0 0 var(--cm-theme-accent);
+  border-left-color: var(--cm-theme-accent); /* Highlight border on hover */
+}
+@media print {
+  .chalklee-editor-pane[data-local-recognized="true"] .chalklee-editor-content :is(.node-question, .node-questionGroup) > .chalklee-question-object {
+    background-color: transparent !important;
+    box-shadow: none !important;
+    border-left-color: transparent !important;
+  }
+}

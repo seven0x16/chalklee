@@ -99,7 +99,7 @@ const KNOWN_LATIN_FONT_LABELS: Record<string, string> = {
 };
 
 /** Families already represented by the core presets, skipped when listing local fonts to avoid duplicates. */
-const PRESET_COVERED_LOCAL_FAMILIES = new Set([
+export const PRESET_COVERED_LOCAL_FAMILIES = new Set([
   "songti sc", "simsun", "stsong", "noto serif cjk sc", "noto serif sc",
   "heiti sc", "simhei", "stheiti", "noto sans cjk sc",
   "kaiti sc", "kaiti", "stkaiti",
@@ -115,7 +115,8 @@ function splitFontFamilies(value: string): string[] {
   return value.split(",").map((family) => family.trim().replace(/^(['"])(.*)\1$/, "$2").trim()).filter(Boolean);
 }
 
-function isChineseFontName(name: string): boolean {
+/** Whether a family name is a Chinese face: either one the app knows, or named in Chinese. */
+export function isChineseFontName(name: string): boolean {
   const lower = name.toLowerCase();
   return lower in KNOWN_CHINESE_FONT_LABELS || /[\u4e00-\u9fff]/.test(name);
 }

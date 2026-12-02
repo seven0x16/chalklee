@@ -1,15 +1,35 @@
 import { assertNotChalkLeeOriginal, availableExportPath, availablePdfExportPath, safeExportName, validatedPdfPage } from "./workspace/pdfExport";
 import { renderChalkLeeDocx } from "./workspace/docxExport";
+import { createChalkLeeMarkdown } from "../shared/document/mdExport";
+import { createEmptyChalkLeeDocument } from "../shared/document/newDocument";
+import { DEFAULT_SPLIT_RULES, normalizeSplitRules } from "../shared/conversion/splitRules";
+import { createSchemeBundle, defaultSchemeSet, importIntoSchemeSet, readSchemeBundle, schemeFromSplitRules } from "../shared/conversion/splitSchemes";
+import { parseSchemeDraft, SCHEME_DESCRIPTION_CHARS, SCHEME_DRAFT_PROMPT, clipSample, schemeDraftInput, type SchemeDraft, type SchemeDraftRequest } from "../shared/conversion/schemeDraft";
+import { convertMarkdownToBlocks, localRuleSourceLabel } from "../shared/conversion/localConvert";
+import { applyPictureTokens, LOCAL_PICTURE_LIMIT, markdownPictureRefs, pictureDownloads, pictureToken, replacePictureRefs, type MarkdownPictureRef, type ResolvedPicture } from "../shared/conversion/markdownPictures";
+import { validatedImportArchive } from "../shared/conversion/importDocument";
+import { insertAgentBlocks } from "../shared/agent/documentEditing";
+import { workspaceEntryName } from "../shared/workspace/names";
+import { readMarkdownSource } from "../shared/markdown/source";
+import { writeSplitRules } from "./workspace/splitRules";
+import { downloadRemoteImage } from "./workspace/remoteImages";
+import { redrawPictureAsSvg, redrawRequest } from "./conversion/redrawFigure";
+import { redrawPictureLocally } from "./conversion/localRedraw";
+import { checkRedrawEngine } from "./conversion/engineCheck";
+import { openRedrawTexFolder, redrawEngineStatus } from "./conversion/redrawEngine";
+import { TikzCompileError } from "./conversion/tikzCompiler";
+import { activateScheme, readSchemeSet, resolveScheme, writeSchemeSet } from "./workspace/splitSchemes";
 import { readQuestionWhiteboard, readWhiteboardBlob, relocateQuestionWhiteboards, saveWhiteboardBlob, writeQuestionWhiteboard } from "./workspace/whiteboard";
 import { exportWhiteboardPdfFile, exportWhiteboardPngFile } from "./workspace/whiteboardExport";
 import { readWorkspaceDocumentIdentity } from "./conversion/workspaceLinks";
 import type { WhiteboardData, WhiteboardExportPdfRequest, WhiteboardExportPngRequest } from "../shared/whiteboard/types";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { randomUUID, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
-import { app, BrowserWindow, clipboard, ClipboardItem as ElectronClipboardItem, crashReporter, dialog, ipcMain, net, protocol, session, shell } from "electron";
-import type { ExportChalkLeeDocxRequest, ExportChalkLeePdfRequest, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation } from "../shared/contracts";
+import { app, BrowserWindow, clipboard, ClipboardItem as ElectronClipboardItem, crashReporter, dialog, ipcMain, nativeImage, net, protocol, session, shell } from "electron";
+import type { OpenDialogOptions, SaveDialogOptions } from "electron";
+import type { ExportChalkLeeDocxRequest, ExportChalkLeeMdRequest, ExportChalkLeePdfRequest, LocalConvertRequest, LocalConvertResult, WindowControlState, WorkspaceChange, WorkspaceChangeKind, WorkspaceSnapshot, WorkspaceFileMutation } from "../shared/contracts";
 import { ApplicationWriteTracker } from "./workspace/applicationWrites";
 import { hideExistingWorkspaceStorage } from "./workspace/storage";
 import { resolveSystemDocumentTarget, systemDocumentPaths, SystemDocumentQueue } from "./workspace/systemDocuments";
@@ -64,6 +84,7 @@ import { setConversionTagStore } from "./conversion/tagging";
 import type { QuestionContentChange, QuestionContentNode, QuestionContentSaveResult } from "../shared/questionBank/contentEdit";
 import { normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
 import { AgentWorkspaceService } from "./agent/workspace";
+import { agentContentBlocks } from "./agent/content";
 import { renderChalkLeePdf, renderChalkLeePreview, renderSourcePages } from "./conversion/externalSession";
 import { AssistantMemory } from "./agent/assistant/memory";
 import { LayoutLibrary } from "./settings/layouts";
@@ -583,6 +604,51 @@ function registerAssistantIpc(): void {
   const fromWindow = (event: Electron.IpcMainInvokeEvent) => {
     if (event.sender !== mainWindow?.webContents) throw new Error("ChalkLee AI 仅在 ChalkLee 窗口中可用。");
   };
+  // A picture redrawn as a vector by the configured model, for the editor to keep in the picture's place.
+  ipcMain.handle("image:redraw", async (event, value: unknown) => {
+    fromWindow(event);
+    try {
+      return { ok: true as const, svg: await redrawPictureAsSvg(redrawRequest(value), new AbortController().signal) };
+    } catch (error) {
+      return { ok: false as const, reason: error instanceof Error ? error.message : "重绘失败，请重试。" };
+    }
+  });
+  // Whether this machine can draw a figure again with LaTeX. Asked before the work, so a missing engine is a notice
+  // naming where to put it — never a silent switch to the model, which would spend the teacher's money unasked.
+  ipcMain.handle("image:redraw-engine", async event => {
+    fromWindow(event);
+    return redrawEngineStatus();
+  });
+  ipcMain.handle("image:redraw-local", async (event, value: unknown) => {
+    fromWindow(event);
+    try {
+      const { pdf, engine } = await redrawPictureLocally(redrawRequest(value), new AbortController().signal);
+      return { ok: true as const, pdf: Buffer.from(pdf).toString("base64"), engine };
+    } catch (error) {
+      const missingEngine = error instanceof TikzCompileError && error.failure === "no-engine";
+      return { ok: false as const, reason: error instanceof Error ? error.message : "本地重绘失败，请重试。", ...(missingEngine ? { missingEngine } : {}) };
+    }
+  });
+  ipcMain.handle("image:redraw-tex-folder", async event => {
+    fromWindow(event);
+    await openRedrawTexFolder();
+  });
+  // Compiles a sample figure with no model involved, so a missing package or font shows up here rather than in the
+  // middle of a redraw the teacher has already paid the model to read.
+  ipcMain.handle("image:redraw-engine-check", async event => {
+    fromWindow(event);
+    return checkRedrawEngine();
+  });
+  // A converted document's web-address pictures are read here: the conversion window cannot read another origin.
+  ipcMain.handle("remote-image:fetch", async (event, value: unknown) => {
+    if (event.sender !== mainWindow?.webContents && !conversionWorker.owns(event.sender)) throw new Error("网络图片仅用于文档转换。");
+    try {
+      const { mediaType, data } = await downloadRemoteImage(String(value ?? ""));
+      return { ok: true as const, mediaType, data };
+    } catch (error) {
+      return { ok: false as const, reason: error instanceof Error ? error.message : "网络图片下载失败。" };
+    }
+  });
   ipcMain.handle("assistant:status", async event => {
     fromWindow(event);
     const settings = await getAiSettings();
@@ -890,7 +956,10 @@ function registerIpc(): void {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
     const root = workspaceRoot;
     await getAiCredentials("conversion");
-    return conversionQueue.enqueue(await snapshotConversionSource(root, request), request.force, request.priority === true, typeof request.batch === "string" ? request.batch : undefined);
+    // The scheme is settled before the task is queued, so its name is recorded with the result.
+    const { scheme } = await resolveScheme(root, request.ruleSchemeId);
+    const source = { ...await snapshotConversionSource(root, request), ruleSchemeId: scheme.id, ruleSchemeName: scheme.name };
+    return conversionQueue.enqueue(source, request.force, request.priority === true, typeof request.batch === "string" ? request.batch : undefined);
   });
   handleDesktop("conversion:batch", async (_event, batchId: string, action: ConversionBatchAction) => {
     if (!["stop", "resume", "proofread", "skip-proofread"].includes(action)) throw new Error("无效的批量操作。");
@@ -1398,6 +1467,208 @@ function registerIpc(): void {
     return { canceled: false, filePath: destination, byteLength: bytes.byteLength } as const;
   });
 
+  handleDesktop("chalklee:export-md", async (event, request: ExportChalkLeeMdRequest) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const root = workspaceRoot;
+    const sourcePath = assertWorkspaceChalkLeePath(root, request.sourcePath);
+    await resolveWorkspaceEntry(root, sourcePath);
+    const parentWindow = BrowserWindow.fromWebContents(event.sender);
+    if (!parentWindow || parentWindow !== mainWindow) throw new Error("无法确认当前文档窗口。");
+    const suggestedPath = await availableExportPath(path.dirname(sourcePath), safeExportName(request.suggestedName, "md"), "md");
+    const result = await dialog.showSaveDialog(parentWindow, {
+      title: "导出 ChalkLee 为 Markdown", buttonLabel: "导出 Markdown", defaultPath: suggestedPath,
+      filters: [{ name: "Markdown 文档", extensions: ["md"] }], properties: ["createDirectory", "showOverwriteConfirmation"]
+    });
+    if (result.canceled || !result.filePath) return { canceled: true } as const;
+    const destination = /\.md$/i.test(result.filePath) ? result.filePath : `${result.filePath}.md`;
+    if (path.resolve(destination).split(path.sep).includes(".chalklee")) throw new Error("不能导出到应用内部文件夹，请选择其他位置。");
+    await assertNotChalkLeeOriginal(sourcePath, destination);
+    const archive = await readChalkLeeArchive(request.data);
+    const { rules } = await resolveScheme(root);
+    const exported = createChalkLeeMarkdown(archive, { ...request, splitRules: rules });
+    const bytes = new TextEncoder().encode(exported.markdown);
+    for (const asset of exported.assets) {
+      const file = path.join(path.dirname(destination), asset.path);
+      if (!path.resolve(file).startsWith(path.dirname(path.resolve(destination)) + path.sep)) throw new Error("图片路径无效，请重新导出。");
+      await writeFileAtomically(file, asset.data);
+    }
+    await writeFileAtomically(destination, bytes);
+    return { canceled: false, filePath: destination, byteLength: bytes.byteLength, imageCount: exported.assets.length } as const;
+  });
+
+  // Local conversion keeps the AI path untouched: the same workspace rules drive a
+  // deterministic Markdown parser and write a normal ChalkLee archive, no model call.
+  handleDesktop("chalklee:convert-local", async (_event, request: LocalConvertRequest): Promise<LocalConvertResult> => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const root = workspaceRoot;
+    const entry = await resolveWorkspaceEntry(root, request.sourcePath);
+    if (entry.kind !== "file" || !isMarkdownKind(documentKind(entry.path) ?? "")) throw new Error("本地规则转换目前只支持 Markdown（.md / .markdown）文件。");
+    const bytes = await readFile(entry.path);
+    const { scheme, rules } = await resolveScheme(root, request.ruleSchemeId);
+    // A picture written as a web address is downloaded once and stored in the paper itself, as the AI path does.
+    // The rule converter only reads lines, so the download happens here and leaves a token it carries as text.
+    const source = readMarkdownSource(bytes);
+    const pictures: ResolvedPicture[] = [], pictureWarnings: string[] = [];
+    const assets: Parameters<typeof validatedImportArchive>[1] = [];
+    const replacements: { ref: MarkdownPictureRef; token?: string }[] = [];
+    const references = markdownPictureRefs(source);
+    if (references.length > LOCAL_PICTURE_LIMIT) pictureWarnings.push(`单篇最多下载 ${LOCAL_PICTURE_LIMIT} 张网络图片，其余 ${references.length - LOCAL_PICTURE_LIMIT} 张已保留原始地址。`);
+    let tokens = 0;
+    for (const { url, refs } of pictureDownloads(references.slice(0, LOCAL_PICTURE_LIMIT))) {
+      try {
+        const downloaded = await downloadRemoteImage(url);
+        const decoded = nativeImage.createFromBuffer(Buffer.from(downloaded.data));
+        if (decoded.isEmpty()) throw new Error("图片格式无法解码");
+        const size = decoded.getSize();
+        const scale = Math.min(1, 1800 / Math.max(size.width, size.height));
+        const png = (scale < 1
+          ? decoded.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)), quality: "best" })
+          : decoded).toPNG();
+        const assetId = `source_image_${assets.length + 1}`, widthPt = Math.min(size.width * .75, 400);
+        assets.push({ id: assetId, path: `assets/${assetId}.png`, mediaType: "image/png", data: png });
+        // Every place the picture is printed points at the one copy stored here.
+        for (const reference of refs) {
+          const token = pictureToken(tokens++);
+          pictures.push({ token, assetId, widthPt, heightPt: widthPt * size.height / Math.max(1, size.width), alt: reference.alt });
+          replacements.push({ ref: reference, token });
+        }
+      } catch (error) {
+        pictureWarnings.push(`有一张网络图片未能下载（${url}）：${error instanceof Error ? error.message : "未知原因"}。已保留原始地址。`);
+      }
+    }
+    const converted = convertMarkdownToBlocks(replacePictureRefs(source, replacements), rules);
+    const base = path.basename(entry.path).replace(/\.(md|markdown)$/i, "") || "本地转换";
+
+    let document = createEmptyChalkLeeDocument(converted.title || base);
+    for (let index = 0; index < converted.blocks.length; index += 180) {
+      const nodes = applyPictureTokens(agentContentBlocks(converted.blocks.slice(index, index + 180)), pictures);
+      document = insertAgentBlocks(document, nodes, { at: "end" });
+    }
+    document = {
+      ...document,
+      provenance: {
+        method: "import",
+        sources: [{
+          id: `source_${randomUUID()}`,
+          type: "markdown",
+          fileName: path.basename(entry.path),
+          relativePath: entry.relativePath.split(path.sep).join("/"),
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          coverage: "whole",
+          label: localRuleSourceLabel(scheme.name)
+        }]
+      }
+    };
+
+    // A structure the rules got wrong is not a damaged source file, and losing the whole conversion over it is worse
+    // than saying which setting to look at.
+    const archive = await validatedImportArchive(document, assets).catch((error: unknown) => {
+      const reason = (error instanceof Error ? error.message : "本地转换失败").replace(/[。；;]\s*$/, "");
+      throw new Error(`${reason}。这多半是切题方案与实际写法不一致（题号、答案标记），不是原稿损坏；可在“设置 → 通用 → 切题方案”里调整后重试，原稿没有被改动。`);
+    });
+    const requested = `${base}（本地规则）`;
+    let name = workspaceEntryName(requested, "chalklee");
+    for (let attempt = 0; attempt < 1000; attempt++) {
+      const candidate = workspaceEntryName(`${requested}${attempt ? `（${attempt + 1}）` : ""}`, "chalklee");
+      const target = path.join(path.dirname(entry.path), candidate);
+      try { await stat(target); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        name = candidate;
+        break;
+      }
+      if (attempt === 999) throw new Error("同名文件过多，请调整文件名后重试。");
+    }
+    const created = await createWorkspaceChalkLee(root, path.dirname(entry.path), name, Uint8Array.from(archive).buffer);
+    if (workspaceRoot !== root) throw new Error("工作区已切换，请重新转换。");
+    publishWorkspaceChange(created.path, "added");
+    return { filePath: created.path, questionCount: converted.questionCount, warnings: [...pictureWarnings, ...converted.warnings], schemeName: scheme.name };
+  });
+
+  handleDesktop("split-schemes:list", async () => workspaceRoot ? readSchemeSet(workspaceRoot) : defaultSchemeSet());
+  handleDesktop("split-schemes:save", async (_event, set) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    return writeSchemeSet(workspaceRoot, set);
+  });
+  handleDesktop("split-schemes:activate", async (_event, id: string) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    if (typeof id !== "string" || !id) throw new Error("没有这个切题方案。");
+    return activateScheme(workspaceRoot, id);
+  });
+  // A scheme travels as one small JSON file, so a colleague can take the standard home with them.
+  handleDesktop("split-schemes:export", async (event, schemeId?: string) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const { scheme } = await resolveScheme(workspaceRoot, schemeId);
+    const parent = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    const options: SaveDialogOptions = {
+      title: "导出切题方案",
+      buttonLabel: "导出方案",
+      defaultPath: path.join(app.getPath("documents"), schemeFileName(scheme.name)),
+      filters: [{ name: "切题方案", extensions: ["json"] }],
+      properties: ["createDirectory", "showOverwriteConfirmation"]
+    };
+    const chosen = parent && !parent.isDestroyed() ? await dialog.showSaveDialog(parent, options) : await dialog.showSaveDialog(options);
+    if (chosen.canceled || !chosen.filePath) return { canceled: true } as const;
+    const destination = /\.json$/i.test(chosen.filePath) ? chosen.filePath : `${chosen.filePath}.json`;
+    const bundle = createSchemeBundle([scheme]);
+    await writeFileAtomically(destination, new TextEncoder().encode(`${JSON.stringify(bundle, null, 2)}\n`));
+    return { canceled: false, filePath: destination } as const;
+  });
+  handleDesktop("split-schemes:import", async (event) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const root = workspaceRoot;
+    const parent = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
+    const options: OpenDialogOptions = {
+      title: "导入切题方案",
+      buttonLabel: "导入",
+      filters: [{ name: "切题方案", extensions: ["json"] }],
+      properties: ["openFile"]
+    };
+    const chosen = parent && !parent.isDestroyed() ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    const file = chosen.canceled ? undefined : chosen.filePaths[0];
+    if (!file) return { canceled: true } as const;
+    let raw: unknown;
+    try { raw = JSON.parse((await readFile(file)).toString("utf8")); }
+    catch { throw new Error("这个文件不是切题方案：内容不是合法的 JSON。"); }
+    const read = readSchemeBundle(raw);
+    if (!read.schemes.length) throw new Error("这个文件里没有可用的切题方案。");
+    const merged = importIntoSchemeSet(await readSchemeSet(root), read.schemes);
+    const set = await writeSchemeSet(root, merged.set);
+    return { canceled: false, set, names: merged.names, skipped: read.skipped } as const;
+  });
+  // A sentence and a few sample lines in, a scheme out — proposed only: saving is the teacher's decision.
+  handleDesktop("split-schemes:draft", async (_event, request: SchemeDraftRequest): Promise<SchemeDraft> => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const description = typeof request?.description === "string" ? request.description.trim().slice(0, SCHEME_DESCRIPTION_CHARS) : "";
+    const sample = typeof request?.sample === "string" ? request.sample : "";
+    if (!description && !sample.trim()) throw new Error("先写一句切题要求，或贴几行原稿作样例。");
+    const credentials = await getAiCredentials("conversion");
+    const current = request.ruleSchemeId ? (await resolveScheme(workspaceRoot, request.ruleSchemeId)).scheme : undefined;
+    const reply = await runImportAgent(credentials, schemeDraftInput({ description, sample, current }), [],
+      AbortSignal.timeout(150_000), SCHEME_DRAFT_PROMPT, undefined, "rule-scheme", "json");
+    return parseSchemeDraft(reply, { description: description || "按样例生成", now: new Date() });
+  });
+  // A Markdown original has text before conversion, so the dialog can start from what the paper actually prints.
+  // A PDF does not (and a scan certainly does not), which is why an empty answer is normal rather than an error.
+  handleDesktop("split-schemes:sample", async (_event, sourcePath: string): Promise<string> => {
+    if (!workspaceRoot || typeof sourcePath !== "string" || !/\.(md|markdown)$/i.test(sourcePath)) return "";
+    const root = path.resolve(workspaceRoot), file = path.resolve(sourcePath);
+    if (file !== root && !file.startsWith(root + path.sep)) return "";
+    try { return clipSample(readMarkdownSource(await readFile(file))); } catch { return ""; }
+  });
+  // The JSON editor shows, and writes, what conversions actually run with.
+  handleDesktop("split-rules:get", async () => workspaceRoot ? (await resolveScheme(workspaceRoot)).rules : DEFAULT_SPLIT_RULES);
+  handleDesktop("split-rules:save", async (_event, rules) => {
+    if (!workspaceRoot) throw new Error("尚未打开工作区。");
+    const normalized = normalizeSplitRules(rules);
+    await writeSplitRules(workspaceRoot, normalized);
+    // Saving the old-shaped editor keeps working: the text becomes the scheme named 旧规则, in use.
+    const set = await readSchemeSet(workspaceRoot);
+    const legacy = schemeFromSplitRules(normalized);
+    const schemes = [...set.schemes.filter(scheme => scheme.id !== legacy.id), legacy];
+    await writeSchemeSet(workspaceRoot, { version: 2, activeSchemeId: legacy.id, schemes });
+  });
+
 }
 
 function imageMediaType(extension: string): string | null {
@@ -1418,6 +1689,12 @@ function assertWorkspaceChalkLeePath(rootPath: string, candidatePath: string, ma
   const relative = path.relative(root, candidate);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error("文档不在当前工作区。");
   return candidate;
+}
+
+/** A file name a scheme can be shared under, without characters a file system rejects. */
+function schemeFileName(name: string): string {
+  const safe = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/[. ]+$/g, "").slice(0, 80);
+  return `${safe || "切题方案"}.chalklee-schemes.json`;
 }
 
 async function writeFileAtomically(destination: string, data: Uint8Array): Promise<void> {

@@ -51,6 +51,17 @@ describe("converting from the directory menu", () => {
     expect(items(file("/w/练习.chalklee")).some(item => item.value === "convert")).toBe(false);
   });
 
+  it("offers the described-rules route for a Markdown original, which has no conversion banner", () => {
+    const onDraftRules = vi.fn();
+    const md = { ...file("/w/讲义.md"), extension: "md" as const };
+    const conversion = { count: (node: Parameters<typeof conversionTargets>[0]) => conversionTargets(node, []).start.length, onConvert: vi.fn(), onDraftRules };
+    const items = workspaceContextMenuItems({ root, node: md, onOpen: vi.fn(), conversion });
+    const draft = items.find(item => item.value === "convert-draft-rules")!;
+    expect(draft.label).toBe("按描述切题…");
+    draft.onSelect?.();
+    expect(onDraftRules).toHaveBeenCalledWith(md);
+  });
+
   it("counts an original edited after conversion as converted rather than new work", () => {
     const edited = { ...file("/w/高一/期中.pdf"), earlierConversions: ["/w/高一/期中.chalklee"] };
     const targets = conversionTargets(folder("/w/高一", [edited, file("/w/高一/期中.chalklee"), file("/w/高一/期末.docx")]), []);

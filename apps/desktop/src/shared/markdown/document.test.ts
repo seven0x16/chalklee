@@ -62,6 +62,18 @@ describe("Markdown originals", () => {
     expect(JSON.stringify(model.sections)).toContain('"kind":"image"');
   });
 
+  it("keeps web-address pictures as images to download, one asset per address", () => {
+    const model = parseMarkdownDocument(bytes("![甲](https://cdn.example.com/image5-3.jpg)\n\n再次 ![甲](https://cdn.example.com/image5-3.jpg)\n\n![乙](http://example.com/b.png)"),
+      signal(), { keepRemoteImages: true });
+    // The same address printed twice is one download, so the paper carries one copy of it.
+    expect(model.assets.map(asset => asset.remote)).toEqual(["https://cdn.example.com/image5-3.jpg", "http://example.com/b.png"]);
+    expect(model.assets[0]).toMatchObject({ mime: "" });
+    expect(model.assets[0].bytes).toHaveLength(0);
+    expect((JSON.stringify(model.sections).match(/"kind":"image"/g) ?? [])).toHaveLength(3);
+    // Nothing is reported yet: the downloader decides whether the address could be read.
+    expect(model.warnings).toEqual([]);
+  });
+
   it("does not mistake escaped delimiters, code or money for formulas", () => {
     const model = parse("`$x$`、\\$5 和 $10、$x+1$ 与 \\[y^2\\]");
     const block = model.sections[0].blocks[0];

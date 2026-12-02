@@ -9,13 +9,20 @@ const markdown = new MarkdownIt({ html: false, breaks: false, typographer: false
 const escapeXml = (text: string) => text.replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
 
 /** Markdown is parsed as content, never executed as HTML or fetched from the network. */
-export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal): WordDocument {
+export interface MarkdownDocumentOptions {
+  /** Keep a web-address picture as an image node whose bytes are still to be downloaded, instead of degrading it here. */
+  keepRemoteImages?: boolean;
+}
+
+export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal, options: MarkdownDocumentOptions = {}): WordDocument {
   signal.throwIfAborted();
   const source = readMarkdownSource(data);
   const model: WordDocument = { format: "markdown", sections: [], assets: [], warnings: [] };
   const warnings = new Set<string>();
   let sequence = 0;
   const id = () => `markdown_${++sequence}`;
+  /** One download per address: a picture printed several times is stored once. */
+  const remoteAssets = new Map<string, number>();
   const math = (latex: string): WordInline => {
     let markup: string;
     try { markup = convertLatexToMathMl(latex); }
@@ -46,6 +53,17 @@ export function parseMarkdownDocument(data: ArrayBuffer, signal: AbortSignal): W
             result.push({ kind: "image", asset, alt });
             continue;
           } catch { /* Keep the original reference visible when decoding fails. */ }
+        }
+        // A web address stays a picture, with its bytes to be downloaded before the document is built; the caller
+        // that cannot download (a plain preview) asks for the text form instead.
+        if (options.keepRemoteImages && /^https?:\/\/\S+$/i.test(src)) {
+          let asset = remoteAssets.get(src);
+          if (asset === undefined) {
+            asset = model.assets.push({ bytes: new Uint8Array(0), mime: "", remote: src }) - 1;
+            remoteAssets.set(src, asset);
+          }
+          result.push({ kind: "image", asset, alt });
+          continue;
         }
         text(`[图片：${alt}] (${src})`);
         warnings.add("Markdown 外链图片保留为图片说明和原始地址，请对照原稿补充图片。");

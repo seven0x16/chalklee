@@ -625,7 +625,9 @@ export async function prepareImportSession(rootPath: string, input: PreparedImpo
   const executionFingerprint = executionValues.some(value => value !== null) ? `\n${JSON.stringify(executionValues)}` : "";
   if (input.cacheScope !== undefined && !/^[a-f0-9-]{36}$/.test(input.cacheScope)) throw new Error("无效的转换缓存范围。");
   const scope = input.cacheScope ? `\n${input.cacheScope}` : "";
-  const cacheDirectory = await openConversionStorage(root, "import-cache", hash(`${input.sourceHash}\n${credentials.baseUrl}\n${credentials.model}\n${cacheVersion}${executionFingerprint}${scope}`));
+  // The切题方案 decides what a page's lines become, so a different scheme must not reuse this cache.
+  const schemeKey = input.splitScheme ? `\n${input.splitScheme.id}:${input.splitScheme.digest}` : "";
+  const cacheDirectory = await openConversionStorage(root, "import-cache", hash(`${input.sourceHash}\n${credentials.baseUrl}\n${credentials.model}\n${cacheVersion}${executionFingerprint}${scope}${schemeKey}`));
   // The folder name does not say which original a cache belongs to; this does.
   await writeFile(path.join(cacheDirectory, "source.json"), JSON.stringify({ sourceHash: input.sourceHash }), { flag: "wx", mode: 0o600 })
     .catch(error => { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; });

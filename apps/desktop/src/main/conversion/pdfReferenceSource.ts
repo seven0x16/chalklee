@@ -4,6 +4,7 @@ import type { ChalkLeeBlockNode, ChalkLeeInlineNode, ChalkLeeMark } from "@chalk
 import { markdownMath } from "../../shared/markdown/math";
 import { compactImportAnswers, expandWordAnswerSources } from "../../shared/conversion/answerText";
 import { separateGluedQuestionNumbers, wordSourceEntries, wordSourceText } from "../../shared/conversion/wordSource";
+import type { CompiledSplitRules } from "../../shared/conversion/splitRules";
 import { mergeAdjacentBlanks, normalizeNumberedBlanks, splitWordSourceBlocks } from "../../shared/conversion/wordSource";
 import type { ImportImage, ImportUnit } from "../../shared/conversion/types";
 import type { ImportTranscript } from "./transcript";
@@ -195,7 +196,7 @@ export function pdfTranscriptReferences(unit: ImportUnit, transcript: ImportTran
 }
 
 /** Assign answer roles across the complete source after page recognition is fixed. */
-export function assignPdfSourceRoles(units: ImportUnit[]): void {
+export function assignPdfSourceRoles(units: ImportUnit[], compiled?: CompiledSplitRules): void {
   for (const unit of units) unit.blocks = groupPdfFigureRows(unit);
   // Answers continued on the next page inherit their role from the whole source.
   const owners = units.flatMap(unit => unit.blocks.map(block => ({ prefix: block.attrs.id, unitId: unit.id })));
@@ -218,7 +219,7 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
   // Roles come from the lines as printed, as for Word. The label split off
   // "【答案】6．A　7．D" answers those questions; it is not the title of an
   // answer key that would claim every later question as an answer.
-  const original = wordSourceEntries(printed, undefined, undefined, answerStarts);
+  const original = wordSourceEntries(printed, undefined, undefined, answerStarts, compiled);
   const roles = Object.fromEntries(original.map(entry => [entry.ref, entry.role]));
   const numbers: Record<string, string> = Object.fromEntries(original.filter(entry => entry.questionNumber).map(entry => [entry.ref, entry.questionNumber!]));
   // A figure printed away from its question, as a row of figures captioned "第5题图" "第6题图" at the top of the next
@@ -235,7 +236,7 @@ export function assignPdfSourceRoles(units: ImportUnit[]): void {
     roles[ref] = number ? "answer" : "heading";
     if (number) numbers[ref] = number; else delete numbers[ref];
   }, answerStarts);
-  const entries = wordSourceEntries(blocks, roles, numbers);
+  const entries = wordSourceEntries(blocks, roles, numbers, new Set(), compiled);
   for (const unit of units) {
     unit.blocks = blocks.filter(block => owners.find(owner => block.attrs.id === owner.prefix || block.attrs.id.startsWith(`${owner.prefix}_`))?.unitId === unit.id);
     const refs = new Set(unit.blocks.map(block => block.attrs.id));

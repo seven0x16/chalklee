@@ -10,6 +10,7 @@ import { chalkLeeSchemaErrors, readChalkLeeArchive, type ChalkLeeDocument } from
 import { renderChalkLeeDocx } from "../workspace/docxExport";
 import type { PreparedImport, ImportResult, ImportUnitResult, SourceFragmentEdit } from "../../shared/conversion/types";
 import { wordSourceEntries } from "../../shared/conversion/wordSource";
+import { compileSplitRules } from "../../shared/conversion/splitRules";
 import { AgentWorkspaceService, type AgentWorkspaceOptions } from "../agent/workspace";
 import type { AgentEditorBridge } from "../agent/editorBridge";
 import { snapshotConversionSource } from "./sources";
@@ -388,7 +389,7 @@ export class ExternalImportService {
           next.pdfSources.pages.push({ unitId: unit.id, recognition: frozen.recognition, reason: frozen.reason });
         }
         next.pdfSources.ready = next.pdfSources.pages.length === next.input.units.length;
-        if (next.pdfSources.ready) assignPdfSourceRoles(next.input.units);
+        if (next.pdfSources.ready) assignPdfSourceRoles(next.input.units, compileSplitRules(next.input.splitRules));
         next.input.warnings = [...new Set(next.input.warnings)];
         // Reading page pixels is different from reading the newly fixed refs.
         next.draft.seenUnits = []; next.draft.revision++;
@@ -494,7 +495,7 @@ export class ExternalImportService {
           unit.images = [page, { id: fallback.asset.id, dataUrl: page.dataUrl, widthPt: page.widthPt, heightPt: page.heightPt }];
           session.pdfSources!.pages.push({ unitId: unit.id, recognition: "source-image", reason: "识别尚未完成，保留原页图像" });
         }
-        assignPdfSourceRoles(session.input.units); session.pdfSources!.ready = true;
+        assignPdfSourceRoles(session.input.units, compileSplitRules(session.input.splitRules)); session.pdfSources!.ready = true;
       }
       // As before ChalkLee AI delivers: loose "41. A. …" lines followed by B, C and D can only be a question, and a "(4)" placed
       // after its question whose parts end at (3) can only be its next part.

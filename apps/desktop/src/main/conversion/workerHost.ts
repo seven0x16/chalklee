@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { readConversionSource } from "./originals";
 import { readLatexCompanions } from "./latexCompanions";
+import { resolveScheme } from "../workspace/splitSchemes";
 import type { PreparedImport } from "../../shared/conversion/types";
 import type { ConversionPreparationReply, ConversionTask, PdfFigureRegion } from "../../shared/conversion/tasks";
 
@@ -51,7 +52,7 @@ export class ConversionWorkerHost {
     });
     return this.loading;
   }
-  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into">, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
+  async prepare(task: Pick<ConversionTask, "id" | "attempt" | "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into" | "ruleSchemeId">, signal: AbortSignal, progress: (message: string) => void): Promise<PreparedImport> {
     signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
       const aborted = () => { cleanup(); reject(signal.reason); };
@@ -64,6 +65,7 @@ export class ConversionWorkerHost {
     const { path: sourceFile, bytes: source } = await readConversionSource(task.workspaceRoot, task.snapshot.path, task.sourceHash);
     signal.throwIfAborted();
     const companions = /\.tex$/i.test(sourceFile) ? await readLatexCompanions(task.workspaceRoot, sourceFile, new Uint8Array(source.data)) : undefined;
+    const { rules: splitRules, ref: splitScheme } = await resolveScheme(task.workspaceRoot, task.ruleSchemeId);
     signal.throwIfAborted();
     const requestId = `${task.id}:${task.attempt}:${randomUUID()}`;
     const worker = this.window;
@@ -75,11 +77,11 @@ export class ConversionWorkerHost {
         cleanup(); reject(new Error("已停止转换。"));
       };
       this.pending.set(requestId, {
-        resolve: input => { cleanup(); resolve({ ...input, sourcePath: task.source.path, sourceSnapshotPath: sourceFile, ...(task.retryOf ? { retryOf: task.retryOf } : {}), ...(task.into ? { into: task.into } : {}) }); },
+        resolve: input => { cleanup(); resolve({ ...input, splitRules, splitScheme, sourcePath: task.source.path, sourceSnapshotPath: sourceFile, ...(task.retryOf ? { retryOf: task.retryOf } : {}), ...(task.into ? { into: task.into } : {}) }); },
         reject: error => { cleanup(); reject(error); }, progress
       });
       signal.addEventListener("abort", abort, { once: true });
-      try { worker.webContents.send("conversion-worker:request", { requestId, sourcePath: sourceFile, data: source.data, ...(companions ? { companions } : {}) }); }
+      try { worker.webContents.send("conversion-worker:request", { requestId, sourcePath: sourceFile, data: source.data, splitRules, ...(companions ? { companions } : {}) }); }
       catch (error) { cleanup(); reject(error); }
     });
   }
@@ -103,6 +105,10 @@ export class ConversionWorkerHost {
       try { worker.webContents.send("conversion-worker:request", { requestId, figures: { data: bytes, regions } }); }
       catch (error) { cleanup(); reject(error); }
     });
+  }
+  /** Whether a message comes from this conversion renderer, which may ask the main process for a download. */
+  owns(contents: Electron.WebContents | null | undefined): boolean {
+    return Boolean(contents && this.window && !this.window.isDestroyed() && contents === this.window.webContents);
   }
   close() { this.window?.destroy(); }
 }

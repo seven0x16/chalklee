@@ -4,6 +4,7 @@ import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
+import { questionStartAt } from "../../shared/conversion/splitRules";
 import { compileAutonomousDraft, STRUCTURE_DOUBT, type AutonomousDraft, type AutonomousFragment } from "./autonomous/state";
 import { collectSourceRefs, referenceSourceEntries, withOriginalParagraphs } from "./referenceDraft";
 import { workingReferenceInput } from "./referenceSources";
@@ -25,12 +26,12 @@ const solutionRef = (entry: Entry) => {
 };
 
 /** Printed questions among the paragraphs nobody has placed, split by the labels the paper itself prints. */
-function questionCandidates(entries: Entry[], placed: Set<string>): Candidate[] {
+function questionCandidates(entries: Entry[], placed: Set<string>, rules?: Parameters<typeof questionStartAt>[1]): Candidate[] {
   const found: Candidate[] = [];
   let open: Candidate | undefined;
   entries.forEach((entry, at) => {
     if (placed.has(entry.ref) || entry.role === "heading") { open = undefined; return; }
-    const printed = entry.role === "body" ? importPunctuatedQuestionStart(entry.text) : undefined;
+    const printed = entry.role === "body" ? questionStartAt(entry.text, rules) : undefined;
     if (printed) {
       const prefix = importQuestionAnchors(entry.text).find(match => match.index === 0)![0].trim();
       // "41. A. fantasy": a cloze question prints its number on the first option and has no stem of its own.
@@ -241,9 +242,13 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   const entries = referenceSourceEntries(workingReferenceInput(input, base.sourceRevisions));
   const placed = new Set(base.fragments.flatMap(fragment => collectSourceRefs(fragment.blocks)));
   const candidates: Candidate[] = [];
-  for (const candidate of questionCandidates(entries, placed)) {
+  for (const candidate of questionCandidates(entries, placed, input.splitRules)) {
     // A question shows by its options or solution, or by carrying on the numbering of one that did.
-    const marked = candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0 || known.has(String(Number(candidate.number) - 1));
+    // Question 1 has no predecessor to require in `known`; text prefixes such as
+    // `例1` are not numeric and stand on their own when they carry options/solutions.
+    const previous = Number(candidate.number) - 1;
+    const marked = candidate.options.length >= 2 || candidate.answer.length > 0 || candidate.analysis.length > 0
+      || !Number.isFinite(previous) || previous < 1 || known.has(String(previous));
     if (!marked || candidate.unclear || candidate.options.length === 1) continue;
     known.add(candidate.number);
     candidates.push(candidate);

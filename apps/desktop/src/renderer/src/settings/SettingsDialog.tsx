@@ -23,8 +23,8 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", about: "about-version" };
 
-export function SettingsDialog({ initialPage = "general", initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onClose }: {
-  initialPage?: SettingsPage; initialAiSection?: "search"; conversionGuide?: boolean; logoSrc: string;
+export function SettingsDialog({ initialPage = "general", initialAnchor, initialAiSection, conversionGuide = false, logoSrc, appearance, updateState, onUpdateState, onClose }: {
+  initialPage?: SettingsPage; initialAnchor?: string; initialAiSection?: "search"; conversionGuide?: boolean; logoSrc: string;
   /** The same appearance the top bar's theme menu changes. */
   appearance: AppearanceControls;
   updateState?: AppUpdateState | null;
@@ -41,7 +41,9 @@ export function SettingsDialog({ initialPage = "general", initialAiSection, conv
   const [localUpdate, setLocalUpdate] = useState<AppUpdateState | null>(updateState ?? null);
   const [errors, setErrors] = useState<Partial<Record<SettingsPage, string>>>({});
   // Conversations that need search lead to the row where its service is chosen.
-  const [focus, setFocus] = useState<{ anchor: string; fallback: string; nonce: number } | null>(initialAiSection === "search" ? { anchor: "ai-search", fallback: FALLBACK_ANCHOR.ai, nonce: 0 } : null);
+  const [focus, setFocus] = useState<{ anchor: string; fallback: string; nonce: number } | null>(initialAnchor
+    ? { anchor: initialAnchor, fallback: FALLBACK_ANCHOR[initialPage], nonce: 0 }
+    : initialAiSection === "search" ? { anchor: "ai-search", fallback: FALLBACK_ANCHOR.ai, nonce: 0 } : null);
   // Asked in the middle of the window, wherever the person tried to leave from.
   const [leave, setLeave] = useState<{ action: () => void; label: string; saving: boolean } | null>(null);
   const leaveRef = useRef<HTMLDivElement>(null);

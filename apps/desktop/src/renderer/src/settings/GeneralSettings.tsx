@@ -1,12 +1,14 @@
 import { Check, Monitor, Moon, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { AppSelect } from "../ui/AppSelect";
-import {
-  CHINESE_FONT_OPTIONS, LATIN_FONT_OPTIONS, setChalkLeeChineseFont, setChalkLeeLatinFont,
-  useChalkLeeChineseFont, useChalkLeeLatinFont, type ChalkLeeChineseFont, type ChalkLeeLatinFont
-} from "../editor/latinFont";
+import { setChalkLeeChineseFont, setChalkLeeLatinFont, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
+import { useLocalFontFamilies } from "../editor/localFonts";
+import { chineseFontOptions, latinFontOptions } from "./fontOptions";
 import { THEME_COLOR_OPTIONS, getThemeColorOption, getThemeVariant, type EffectiveAppearance, type ThemeColor, type ThemeMode } from "../theme/themes";
+import { RedrawEngineSettings } from "./RedrawEngineSettings";
 import { SettingsGroup, SettingsPageHeader, SettingsRow } from "./settingsControls";
+import { SplitSchemesSettings } from "./SplitSchemesSettings";
+import { SplitRulesSettings } from "./SplitRulesSettings";
 
 export interface AppearanceControls {
   mode: ThemeMode;
@@ -30,6 +32,11 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
   const current = getThemeVariant(getThemeColorOption(appearance.color), appearance.appearance);
   const chineseFont = useChalkLeeChineseFont();
   const latinFont = useChalkLeeLatinFont();
+  // Read when a font list is first opened: the system's font API only answers inside a click, and asking on mount
+  // would spend that one answer on nothing.
+  const { families: localFamilies, load: loadLocalFonts } = useLocalFontFamilies();
+  const chineseOptions = useMemo(() => chineseFontOptions(localFamilies, chineseFont), [localFamilies, chineseFont]);
+  const latinOptions = useMemo(() => latinFontOptions(localFamilies, latinFont), [localFamilies, latinFont]);
   return <div className="settings-general">
     <SettingsPageHeader title="通用" />
     <SettingsGroup>
@@ -60,15 +67,20 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
         </div>
       </SettingsRow>
     </SettingsGroup>
-    <SettingsGroup title="文档默认字体">
-      <SettingsRow id="general-chinese-font" label="中文字体">
-        <AppSelect className="settings-select" label="中文字体" value={chineseFont} options={CHINESE_FONT_OPTIONS}
-          onChange={value => setChalkLeeChineseFont(value as ChalkLeeChineseFont)} />
+    <SettingsGroup title="文档默认字体" footnote="这里选的是全文正文的默认字体；文档自己设过字体的部分不受影响。">
+      <SettingsRow id="general-chinese-font" label="中文字体" description="文档里的正文中文默认用它">
+        <AppSelect className="settings-select" label="中文字体" value={chineseFont} options={chineseOptions}
+          menuWidth={240} onOpen={loadLocalFonts}
+          onChange={value => setChalkLeeChineseFont(value)} />
       </SettingsRow>
-      <SettingsRow id="general-latin-font" label="英文字体">
-        <AppSelect className="settings-select" label="英文字体" value={latinFont} options={LATIN_FONT_OPTIONS}
-          onChange={value => setChalkLeeLatinFont(value as ChalkLeeLatinFont)} />
+      <SettingsRow id="general-latin-font" label="英文字体" description="字母、数字与题号默认用它">
+        <AppSelect className="settings-select" label="英文字体" value={latinFont} options={latinOptions}
+          menuWidth={240} onOpen={loadLocalFonts}
+          onChange={value => setChalkLeeLatinFont(value)} />
       </SettingsRow>
     </SettingsGroup>
+    <RedrawEngineSettings />
+    <SplitSchemesSettings />
+    <SplitRulesSettings />
   </div>;
 }

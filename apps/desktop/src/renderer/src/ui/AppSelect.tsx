@@ -142,7 +142,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
       onClick={event => { event.preventDefault(); event.stopPropagation(); commit(index); }}>
       {option.action ? null : <Check size={12} className="app-select-check" aria-hidden="true" />}
       {icon != null ? <span className="app-select-option-icon" aria-hidden="true">{icon}</span> : null}
-      <span>{option.label}</span>
+      <span style={option.style}>{option.label}</span>
       {option.meta ? <small className="app-select-meta">{option.meta}</small> : null}
     </button>;
   };
@@ -222,7 +222,7 @@ export function AppSelect({ value, selectedValues, options, label, placeholder =
       title={title ?? visibleOptions[selectedIndex]?.title ?? label} disabled={triggerUnavailable} onClick={() => open ? closeMenu() : show()}>
       {triggerIcon ?? <>{selectedIndex >= 0 || value ? renderOptionIcon && selectedIndex >= 0
         ? <span className="app-select-value"><span className="app-select-option-icon" aria-hidden="true">{renderOptionIcon(visibleOptions[selectedIndex])}</span><span>{valueLabel ?? visibleOptions[selectedIndex].label}</span></span>
-        : <span>{valueLabel ?? visibleOptions[selectedIndex]?.label ?? value}</span>
+        : <span style={visibleOptions[selectedIndex]?.style}>{valueLabel ?? visibleOptions[selectedIndex]?.label ?? value}</span>
         : <span className="app-select-placeholder">{placeholder}</span>}<ChevronDown size={12} aria-hidden="true" /></>}
     </button>}
     {open ? <span ref={menuRef} id={`${id}-list`} className="app-select-menu" role="listbox" aria-label={`${label}选项`} aria-multiselectable={selectedValues ? true : undefined}

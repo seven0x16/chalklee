@@ -404,3 +404,16 @@
 
   .chalklee-print-sheet .chalklee-review-marker { color: inherit; background: none !important; box-shadow: none !important; }
 }
+
+/* What the conversion recognized: counts stay visible while no question is selected. */
+.question-stats-group { margin-top: 16px; }
+.question-stats-card { padding-block: 10px; }
+.question-stats-total { display: flex; align-items: baseline; gap: 8px; padding-bottom: 8px; }
+.question-stats-total strong { color: var(--cm-ui-heading); font-size: 26px; font-weight: 650; line-height: 1; font-variant-numeric: tabular-nums; }
+.question-stats-total span { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.question-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding-top: 8px; }
+.question-stats-grid > div { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 6px 8px; border-radius: 8px; background: var(--cm-theme-hover-bg); }
+.question-stats-grid span { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.question-stats-grid strong { color: var(--cm-ui-heading); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.question-stats-grid strong.is-ok { color: var(--cm-ui-success); }
+.question-stats-grid strong.is-warn { color: var(--cm-ui-warning); }

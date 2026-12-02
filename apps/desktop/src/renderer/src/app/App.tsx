@@ -3,6 +3,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { flushSync } from "react-dom";
 import { createChalkLeeArchive, openChalkLeeArchiveForEditing } from "@chalklee/format";
 import type { WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WriteDocumentResult, DesktopDocumentOpenRequest } from "../../../shared/contracts";
+import { SPLIT_SCHEMES_CHANGED_EVENT, type RuleScheme, type SplitSchemeSet } from "../../../shared/conversion/splitSchemes";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
 import { useTabReorder } from "./useTabReorder";
@@ -45,6 +46,7 @@ import { hasUnseenAppUpdate, type AppUpdateState } from "../../../shared/setting
 import { useImportHistory } from "../conversion/useImportHistory";
 import { ConversionTasksPanel, ConversionTasksToggle, useConversionTasks } from "../conversion/ConversionTasks";
 import { externalConnectionOf, SourceConversionBanner } from "../conversion/SourceConversionBanner";
+import { RuleDraftDialog } from "../conversion/RuleDraftDialog";
 import { ProofreadBanner, proofreadTaskFor } from "../conversion/ProofreadBanner";
 import { ConversionUnfinishedBanner, unfinishedConversionFor } from "../conversion/ConversionUnfinishedBanner";
 import { SourceCaptureOverlay } from "../conversion/SourceCaptureOverlay";
@@ -229,6 +231,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const workspaceSnapshotRef = useRef(workspace);
   workspaceSnapshotRef.current = workspace;
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null);
+  const [settingsAnchor, setSettingsAnchor] = useState<string | undefined>();
   const [settingsAiSection, setSettingsAiSection] = useState<"search" | undefined>();
   const [settingsConversionGuide, setSettingsConversionGuide] = useState(false);
   const [appUpdate, setAppUpdate] = useState<AppUpdateState | null>(null);
@@ -245,7 +248,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   // The theme menu belongs to the top bar behind the settings window.
   useEffect(() => { if (settingsPage) setThemeMenuOpen(false); }, [settingsPage]);
   // The originals a folder or the task list offers to convert together, with the model they will use.
-  const [batchConversion, setBatchConversion] = useState<{ targets: ConversionTargets; model?: string } | null>(null);
+  const [batchConversion, setBatchConversion] = useState<{ targets: ConversionTargets; model?: string; schemeId?: string } | null>(null);
+  // The workspace's切题方案: the conversion menu offers them, conversions run with the active one.
+  const [schemes, setSchemes] = useState<SplitSchemeSet | null>(null);
+  // Rules described in one sentence: the dialog proposes a scheme, and nothing is saved until the teacher confirms.
+  // The file is kept here, because the entry is reachable from a tree item that is not the open tab.
+  const [draftingRules, setDraftingRules] = useState<{ path: string; modifiedAt?: number } | null>(null);
   // The latest organisation in this workspace, by the assistant or an external agent, until undone, dismissed or a file is handled by hand.
   const [organizeNotice, setOrganizeNotice] = useState<OrganizeRecord | null>(null);
   const conversionTasks = useConversionTasks(workspace?.root.path, message => notify(message), (finished, all) => {
@@ -1104,10 +1112,63 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     void window.chalkLee.getWorkspaceFileClipboard().then(setFileClipboard).catch(error => notify(errorMessage(error)));
   }, [workspace?.root.path]);
 
+  // The schemes a conversion can be started with; a workspace that never saved one answers with the
+  // built-ins. The settings window edits the same list, so it announces changes instead of this
+  // menu reloading after every visit.
+  useEffect(() => {
+    const reload = () => {
+      const api = window.chalkLee;
+      if (typeof api.getSplitSchemes !== "function" || !workspace?.root.path) { setSchemes(null); return; }
+      api.getSplitSchemes().then(setSchemes).catch(() => setSchemes(null));
+    };
+    reload();
+    window.addEventListener(SPLIT_SCHEMES_CHANGED_EVENT, reload);
+    return () => window.removeEventListener(SPLIT_SCHEMES_CHANGED_EVENT, reload);
+  }, [workspace?.root.path]);
+
   async function startConversion(request: StartConversionRequest) {
     const settings = await window.chalkLee.getAiSettings();
     if (!settings.ready) { setSettingsConversionGuide(true); setSettingsPage("ai"); return; }
     await window.chalkLee.startConversion(request);
+  }
+
+  /** Rule-based Markdown conversion beside the AI path; opens the new paper and says how many questions were cut. */
+  async function convertLocally(sourcePath: string, schemeId?: string) {
+    const result = await window.chalkLee.convertLocally({ sourcePath, ...(schemeId ? { ruleSchemeId: schemeId } : {}) });
+    const file = await findWorkspaceFile(result.filePath);
+    if (workspace) setExpanded(current => new Set([...current, ...(findWorkspaceDirectoryTrail(workspace.root, file.path) ?? [])]));
+    openFile(file);
+    const scheme = result.schemeName ? `，按方案「${result.schemeName}」` : "";
+    const summary = result.questionCount
+      ? `本地转换完成${scheme}，识别到 ${result.questionCount} 道题。`
+      : `本地转换完成${scheme}，但没有识别到题目。`;
+    // A recognition warning is the difference between a paper that needs a glance and one that needs its scheme
+    // fixed, so it is said even when the conversion itself worked.
+    const warning = result.warnings[0] ? `${result.warnings[0]}${result.warnings.length > 1 ? `（另有 ${result.warnings.length - 1} 条提示）` : ""}` : "";
+    notify(warning ? `${summary}${warning}` : summary);
+  }
+
+  /** Picking a scheme for a conversion also makes it the one the next conversions use. */
+  function rememberScheme(id: string) {
+    const api = window.chalkLee;
+    if (typeof api.activateSplitScheme !== "function") return;
+    void api.activateSplitScheme(id).then(setSchemes).catch(error => notify(errorMessage(error)));
+  }
+
+  /** A scheme the teacher just approved: saved under its name, made current, then used for this conversion. */
+  async function convertWithDraftedScheme(scheme: RuleScheme) {
+    const target = draftingRules;
+    const base = schemes ?? await window.chalkLee.getSplitSchemes();
+    const saved = await window.chalkLee.saveSplitSchemes({
+      ...base, activeSchemeId: scheme.id,
+      schemes: [...base.schemes.filter(item => item.id !== scheme.id), scheme]
+    });
+    // Saving drops rules that cannot match anything; a scheme that lost all of them is not worth converting with.
+    if (!saved.schemes.some(item => item.id === scheme.id)) throw new Error("这套规则没能保存，请返回修改后再试。");
+    setSchemes(saved);
+    window.dispatchEvent(new Event(SPLIT_SCHEMES_CHANGED_EVENT));
+    setDraftingRules(null);
+    if (target) await startConversion({ sourcePath: target.path, expectedModifiedAt: target.modifiedAt, priority: true, ruleSchemeId: scheme.id });
   }
 
   /** The original's own tab, which its finished ChalkLee takes over; one with unsaved edits keeps its place. */
@@ -1138,7 +1199,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return {
       state: converting ? "converting" : result ? "converted" : "idle",
       convert: modifiedAt => void startConversion({ sourcePath: tab.file.path, expectedModifiedAt: modifiedAt ?? file?.modifiedAt ?? undefined, priority: true }).catch(error => notify(errorMessage(error))),
-      openResult: () => { if (result) openFile(result); else notify("找不到转换后的文档，请刷新目录后重试"); }
+      openResult: () => { if (result) openFile(result); else notify("找不到转换后的文档，请刷新目录后重试"); },
+      // The note's own lines become the sample, so the teacher only has to say how it should be cut.
+      draftRules: () => { if (!conversionModel) { setSettingsPage("ai"); return; } setDraftingRules({ path: tab.file.path, modifiedAt: file?.modifiedAt }); }
     };
   }
 
@@ -2030,7 +2093,12 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     onCopyPath: (path, relative) => { void window.chalkLee.copyWorkspacePath(path, relative).then(() => notify(relative ? "相对路径已复制" : "路径已复制")).catch(error => notify(errorMessage(error))); },
     conversion: {
       count: node => conversionTargets(node, conversionTasks).start.length,
-      onConvert: node => convertTargets(conversionTargets(node, conversionTasks)),
+      onConvert: (node, schemeId) => { if (schemeId) rememberScheme(schemeId); convertTargets(conversionTargets(node, conversionTasks), schemeId); },
+      onLocalConvert: (node, schemeId) => { if (schemeId) rememberScheme(schemeId); void convertLocally(node.path, schemeId).catch(error => notify(errorMessage(error))); },
+      onDraftRules: node => { if (!conversionModel) { setSettingsPage("ai"); return; } setDraftingRules({ path: node.path, modifiedAt: node.modifiedAt }); },
+      schemes: schemes?.schemes.map(scheme => ({ id: scheme.id, name: scheme.name })),
+      activeSchemeId: schemes?.activeSchemeId,
+      onEditSchemes: () => { setSettingsAnchor("general-split-schemes"); setSettingsPage("general"); },
       countEntries: nodes => workspace ? importedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks)?.start.length ?? 0 : 0,
       onConvertEntries: nodes => { const targets = workspace && importedConversionTargets(workspace.root, nodes.map(node => node.path), conversionTasks); if (targets) convertTargets(targets); },
       onSetNeeded: (node, needed) => { void setOriginalConversionNeeded(node.path, needed).catch(error => notify(errorMessage(error))); }
@@ -2066,30 +2134,30 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   }
 
   /** One original starts at once, as from its banner; several are confirmed first. */
-  function convertTargets(targets: ConversionTargets) {
+  function convertTargets(targets: ConversionTargets, schemeId?: string) {
     if (targets.start.length === 1) {
       const [file] = targets.start;
-      void startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true }).catch(error => notify(errorMessage(error)));
-    } else if (targets.start.length > 1) void openBatchConversion(targets);
+      void startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, priority: true, ...(schemeId ? { ruleSchemeId: schemeId } : {}) }).catch(error => notify(errorMessage(error)));
+    } else if (targets.start.length > 1) void openBatchConversion(targets, schemeId);
   }
 
   /** A model is set up before the teacher picks originals, so the confirmation can name what it will use. */
-  async function openBatchConversion(targets: ConversionTargets) {
+  async function openBatchConversion(targets: ConversionTargets, schemeId?: string) {
     try {
       const settings = await window.chalkLee.getAiSettings();
       if (!settings.ready) { setSettingsConversionGuide(true); setSettingsPage("ai"); return; }
-      setBatchConversion({ targets, model: settings.serviceName ? `${settings.serviceName} · ${settings.model}` : settings.model });
+      setBatchConversion({ targets, schemeId, model: settings.serviceName ? `${settings.serviceName} · ${settings.model}` : settings.model });
     } catch (error) { notify(errorMessage(error)); }
   }
 
-  async function startBatchConversion(files: WorkspaceFileNode[]) {
+  async function startBatchConversion(files: WorkspaceFileNode[], schemeId?: string) {
     const settings = await window.chalkLee.getAiSettings();
     if (!settings.ready) { setBatchConversion(null); setSettingsConversionGuide(true); setSettingsPage("ai"); return; }
     const batch = crypto.randomUUID();
     let started = 0;
     const failed: string[] = [];
     for (const file of files) {
-      try { await window.chalkLee.startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, batch }); started++; }
+      try { await window.chalkLee.startConversion({ sourcePath: file.path, expectedModifiedAt: file.modifiedAt, batch, ...(schemeId ? { ruleSchemeId: schemeId } : {}) }); started++; }
       catch (error) { failed.push(`${file.name}：${errorMessage(error)}`); }
     }
     setBatchConversion(null);
@@ -2716,7 +2784,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                     || Boolean(sourceResultFile && !sourceResultFile.unreadable)}
                   disabled={activeTab.loading || !activeTab.content || activeTab.stale || activeTab.missing} conversionModel={conversionModel} conversionModelId={conversionModelId}
                   onSetUpAgent={() => setSettingsPage("mcp")} onChooseModel={() => setSettingsPage("ai")}
-                  onStart={startConversion} onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
+                  onStart={startConversion} onLocalConvert={path => convertLocally(path)} onEditRules={() => { setSettingsAnchor("general-split-schemes"); setSettingsPage("general"); }}
+                  onDraftRules={() => { if (!conversionModel) { setSettingsPage("ai"); return; } setDraftingRules({ path: activeTab.file.path, modifiedAt: activeTab.loadedModifiedAt ?? activeTab.file.modifiedAt }); }}
+                  onResume={resumeConversion} onStop={id => window.chalkLee.stopConversion(id)} onOpenResult={task => void openConversionTask(task, "result")}
                   onProofread={proofreadConversion} onSkipProofread={skipProofread}
                   onOpenDocument={documentPath => { const file = workspaceIndex.byPath.get(documentPath); if (file) openFile(file); else notify("找不到转换后的文档，请刷新目录后重试"); }}
                   onCheckConnection={async () => externalConnectionOf(await window.chalkLee.getMcpSettings())}
@@ -2895,7 +2965,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
       </section>
       {unsavedCloseDialog}
-      {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} model={batchConversion.model} onClose={() => setBatchConversion(null)} onConfirm={startBatchConversion} /> : null}
+      {batchConversion && workspace ? <BatchConversionDialog root={workspace.root} targets={batchConversion.targets} model={batchConversion.model} onClose={() => setBatchConversion(null)} onConfirm={files => startBatchConversion(files, batchConversion.schemeId)} /> : null}
       {!documentOnly && workspace && activeTab && (activeTab.file.extension === "chalklee" || isHtmlKind(activeTab.file.extension) || isMarkdownKind(activeTab.file.extension)) ? <DocumentVersionsControls key={`versions:${activeTab.file.path}`} host={importControlsHost} visible={inspectorShown && !libraryPlace} file={activeTab.file}
         relativePath={activeTab.file.path.slice(workspace.root.path.length + 1).replaceAll("\\", "/")}
         disabled={activeTab.loading || activeTab.stale || activeTab.missing}
@@ -2914,7 +2984,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         state={previewState}
         controller={viewerController}
       /> : null}
-      {settingsPage ? <SettingsDialog initialPage={settingsPage} initialAiSection={settingsAiSection} conversionGuide={settingsConversionGuide} logoSrc={themedLogoSource}
+      {settingsPage ? <SettingsDialog initialPage={settingsPage} initialAnchor={settingsAnchor} initialAiSection={settingsAiSection} conversionGuide={settingsConversionGuide} logoSrc={themedLogoSource}
         updateState={appUpdate}
         onUpdateState={setAppUpdate}
         appearance={{
@@ -2923,7 +2993,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           onMode: mode => setThemePreference(current => ({ ...current, mode })),
           onColor: color => setThemePreference(current => ({ ...current, color }))
         }}
-        onClose={() => { setSettingsPage(null); setSettingsAiSection(undefined); setSettingsConversionGuide(false); setAiSettingsRevision(value => value + 1); }} /> : null}
+        onClose={() => { setSettingsPage(null); setSettingsAnchor(undefined); setSettingsAiSection(undefined); setSettingsConversionGuide(false); setAiSettingsRevision(value => value + 1); }} /> : null}
+      {draftingRules ? <RuleDraftDialog key={draftingRules.path} sourcePath={draftingRules.path} currentScheme={schemes?.schemes.find(item => item.id === schemes.activeSchemeId)}
+        onClose={() => setDraftingRules(null)} onConfirmed={convertWithDraftedScheme} /> : null}
       {whiteboardEntry ? (
         <Suspense fallback={<LoadingState label="正在打开讲解白板…" />}>
           <WhiteboardOverlay

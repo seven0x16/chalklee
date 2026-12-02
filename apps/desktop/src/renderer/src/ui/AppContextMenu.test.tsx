@@ -85,3 +85,42 @@ describe("themed context menu", () => {
     expect(close).toHaveBeenCalledTimes(2);
   });
 });
+
+function mountWithSubmenu() {
+  const parent = vi.fn(), scheme = vi.fn(), edit = vi.fn(), close = vi.fn();
+  act(() => root.render(<AppContextMenu x={40} y={40} label="转换" onClose={close} items={[
+    { value: "convert", label: "用 ChalkLee AI 转换", icon: null, onSelect: parent, submenu: [
+      { value: "scheme:handout", label: "通用讲义", icon: null, meta: "当前", onSelect: scheme },
+      { value: "scheme:edit", label: "编辑切题方案…", icon: null, separatorBefore: true, onSelect: edit }
+    ] }
+  ]} />));
+  const menus = () => Array.from(document.querySelectorAll<HTMLElement>('[role="menu"]'));
+  const convert = menus()[0].querySelector<HTMLElement>('[data-action="convert"]')!;
+  return { parent, scheme, edit, close, menus, convert };
+}
+
+describe("a second level", () => {
+  it("opens at the item and runs the action chosen inside it without closing the first level", () => {
+    const { parent, scheme, close, menus, convert } = mountWithSubmenu();
+    expect(menus()).toHaveLength(1);
+    act(() => convert.dispatchEvent(new window.Event("pointermove", { bubbles: true })));
+    expect(menus()).toHaveLength(2);
+    expect(convert.getAttribute("aria-expanded")).toBe("true");
+    const choice = menus()[1].querySelector<HTMLElement>('[data-action="scheme:handout"]')!;
+    act(() => choice.dispatchEvent(new window.Event("click", { bubbles: true })));
+    expect(scheme).toHaveBeenCalledOnce();
+    expect(parent).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(menus()).toHaveLength(1);
+  });
+
+  it("opens with the right arrow and stays open on a click inside itself", () => {
+    const { menus, convert, close } = mountWithSubmenu();
+    act(() => convert.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "ArrowRight" })));
+    expect(menus()).toHaveLength(2);
+    const inside = menus()[1].querySelector<HTMLElement>('[role="menuitem"]')!;
+    act(() => inside.dispatchEvent(new window.Event("pointerdown", { bubbles: true })));
+    expect(close).not.toHaveBeenCalled();
+    expect(menus()).toHaveLength(2);
+  });
+});

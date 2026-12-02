@@ -1,4 +1,5 @@
 import type { ImportFollowUp, ImportFollowUpItem, ImportProgress, ImportResult, PreparedImport } from "./types";
+import type { SplitRules } from "./splitRules";
 import type { WorkspaceFileNode } from "../contracts";
 import { conversionFailureText, conversionServiceProblem } from "./failure";
 import { externalAgentLabel } from "./externalAgent";
@@ -53,15 +54,21 @@ export interface ConversionTask {
   batchId?: string;
   /** Keeps this conversion's recognition and progress apart from earlier conversions of the same original (testing). */
   cacheScope?: string;
+  /** The切题方案 this conversion follows; absent means the workspace's active one. */
+  ruleSchemeId?: string;
+  /** The scheme's name when it ran, so the record still says which standard was used after a rename. */
+  ruleSchemeName?: string;
 }
 /** `priority`: started from the original the person is looking at, so it runs before batch work still waiting. */
-export interface StartConversionRequest { sourcePath: string; expectedModifiedAt?: number; retryOf?: string; /** The ChalkLee to update with the result. */ into?: string; force?: boolean; priority?: boolean; /** Shared by the originals started together. */ batch?: string }
+export interface StartConversionRequest { sourcePath: string; expectedModifiedAt?: number; retryOf?: string; /** The ChalkLee to update with the result. */ into?: string; force?: boolean; priority?: boolean; /** Shared by the originals started together. */ batch?: string;
+  /** The切题方案 to convert with; absent means the workspace's active one. */
+  ruleSchemeId?: string }
 /** What the batch card does to every task of one batch at once. */
 export type ConversionBatchAction = "stop" | "resume" | "proofread" | "skip-proofread";
 /** A figure's place on a PDF page, in pixels of the page image the conversion cropped it from. */
 export interface PdfFigureRegion { page: number; rect: { x: number; y: number; width: number; height: number }; sourceRegion?: [number, number, number, number] }
 /** `companions`: for a .tex original, the files it names, keyed by their path relative to its folder. */
-export type ConversionPreparationRequest = { requestId: string; sourcePath: string; data: ArrayBuffer; companions?: Record<string, Uint8Array> } | { requestId: string; cancel: true }
+export type ConversionPreparationRequest = { requestId: string; sourcePath: string; data: ArrayBuffer; companions?: Record<string, Uint8Array>; splitRules?: SplitRules } | { requestId: string; cancel: true }
   | { requestId: string; figures: { data: ArrayBuffer; regions: PdfFigureRegion[] } };
 /** `figures`: each region rendered again as a PNG data URL, in order; null where it would not be sharper. */
 export type ConversionPreparationReply = { requestId: string; message?: string; input?: PreparedImport; figures?: (string | null)[]; error?: string };

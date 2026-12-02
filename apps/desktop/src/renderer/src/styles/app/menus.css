@@ -78,6 +78,7 @@
 .app-context-menu .app-select-option[data-highlighted="true"] > svg { color: inherit; }
 .app-context-menu-separator { height: 0.5px; margin: 5px 0; background: var(--cm-ui-divider); }
 .app-context-menu-shortcut { flex: none; margin-left: auto; padding-left: 6px; color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small); }
+.app-context-menu-submenu-arrow { flex: none; margin-left: auto; padding-left: 6px; color: var(--cm-ui-muted); }
 .app-context-menu .app-select-option[data-tone="danger"] { color: var(--cm-ui-danger); }
 .app-context-menu .app-select-option[data-tone="danger"] > svg { color: inherit; }
 .workspace-tree .tree-cut > :is(svg, span, strong) { opacity: .45; }

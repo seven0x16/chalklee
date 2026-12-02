@@ -4,6 +4,7 @@ import type { ChalkLeePagePatch } from "./pageSettings";
 import type { ChalkLeePaperSettings } from "./paperSettings";
 import type { ChalkLeePaperElement, ChalkLeePaperElements, ChalkLeePaperElementsPatch } from "./paperElements";
 import type { AssistantPointedAt } from "../../../shared/agent/assistant";
+import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 
 export interface ChalkLeeInspectorTarget {
   owner: HTMLElement;
@@ -25,6 +26,8 @@ export interface ChalkLeeInspectorTarget {
   /** Title and opening lines, where a paper names its own year and grade. */
   paperLead: string;
   documentTags?: readonly string[];
+  /** Live counts from the loaded document, so the right pane reflects edits and undos. */
+  questionStats?: ChalkLeeQuestionStats;
   changePaper?(patch: Partial<ChalkLeePaperSettings>): void;
 }
 
@@ -39,7 +42,9 @@ export function updateChalkLeeInspectorTarget(current: ChalkLeeInspectorTarget |
     && current.page === next.page && current.changePage === next.changePage
     && current.paperElements === next.paperElements && current.changePaperElements === next.changePaperElements
     && current.paper === next.paper && current.paperLead === next.paperLead && current.documentTags === next.documentTags
-    && current.changePaper === next.changePaper ? current : next;
+    && current.questionStats?.total === next.questionStats?.total && current.questionStats?.withAnswer === next.questionStats?.withAnswer
+    && current.questionStats?.withAnalysis === next.questionStats?.withAnalysis && current.questionStats?.withoutAnswer === next.questionStats?.withoutAnswer
+    && current.questionStats?.withoutAnalysis === next.questionStats?.withoutAnalysis && current.changePaper === next.changePaper ? current : next;
 }
 
 /** Selection updates properties without switching the right pane's current content. */

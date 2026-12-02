@@ -12,7 +12,7 @@ import { readWorkspaceConversionSources } from "./workspaceLinks";
 import { sourceFormat } from "../../shared/document/kinds";
 import { appLog } from "../diagnostics/log";
 
-type Source = Pick<ConversionTask, "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into">;
+type Source = Pick<ConversionTask, "workspaceRoot" | "source" | "snapshot" | "sourceHash" | "retryOf" | "into" | "ruleSchemeId">;
 /** Steps an external agent takes through ChalkLee MCP, mirrored so the panel and banner treat both executors alike. */
 const COMPLETED_RECORD_DAYS = 30;
 

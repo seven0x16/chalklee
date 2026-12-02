@@ -1,4 +1,7 @@
 import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedImport } from "./conversion/types";
+import type { SplitRules } from "./conversion/splitRules";
+import type { SplitSchemeSet } from "./conversion/splitSchemes";
+import type { SchemeDraft, SchemeDraftRequest } from "./conversion/schemeDraft";
 import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
 import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView } from "./settings/ocr";
@@ -179,6 +182,48 @@ export interface ExportChalkLeeDocxRequest extends DocumentOutputOptions {
   analysis: boolean;
 }
 
+export interface ExportChalkLeeMdRequest extends DocumentOutputOptions {
+  sourcePath: string;
+  suggestedName: string;
+  /** Current editor content and resources, including changes not yet saved. */
+  data: ArrayBuffer;
+}
+
+export type ExportChalkLeeMdResult =
+  | { canceled: true }
+  | { canceled: false; filePath: string; byteLength: number; imageCount: number };
+
+/** Local, rule-based conversion: no model call, Markdown only for now. */
+export interface LocalConvertRequest {
+  sourcePath: string;
+  /** The切题方案 to cut with; absent means the workspace's active one. */
+  ruleSchemeId?: string;
+}
+
+export interface LocalConvertResult {
+  filePath: string;
+  questionCount: number;
+  warnings: string[];
+  /** The scheme it cut with, told to the teacher in the result notice. */
+  schemeName?: string;
+}
+
+/** Writing one scheme to a file the teacher can hand to a colleague. */
+export interface ExportSplitSchemeResult {
+  canceled: boolean;
+  filePath?: string;
+}
+
+/** Reading schemes from such a file; the set is the workspace's list after the import. */
+export interface ImportSplitSchemesResult {
+  canceled: boolean;
+  set?: SplitSchemeSet;
+  /** The names the imported schemes were added under, which may have gained a 副本 suffix. */
+  names?: string[];
+  /** Rules dropped because they could not match anything. */
+  skipped?: number;
+}
+
 export interface ChalkLeePluginApi {
   list(): Promise<InstalledPlugin[]>;
   /** Built-in plugins the teacher removed, which can be brought back. */
@@ -214,6 +259,72 @@ export interface WindowControlsApi {
   onState(listener: (state: WindowControlState) => void): () => void;
 }
 
+/** A picture a converted document names by web address: downloaded here, so the paper carries its own bytes. */
+export type RemoteImageFetch = { ok: true; mediaType: string; data: Uint8Array } | { ok: false; reason: string };
+
+/** A picture handed to the configured model to be drawn again as a vector drawing. */
+export interface ImageRedrawRequest {
+  filePath: string;
+  dataUrl: string;
+  width: number;
+  height: number;
+  /** The teacher's own instruction, when they typed one. */
+  hint?: string;
+}
+export type ImageRedrawResult = { ok: true; svg: string } | { ok: false; reason: string };
+
+/** Whether this machine can draw a figure again with LaTeX, and what it would still need to. */
+export interface RedrawEngineStatus {
+  installed: boolean;
+  tectonic: string | null;
+  version: string | null;
+  /** Where downloaded TeX packages are read from. */
+  cacheDir: string | null;
+  /** The cache already holds packages, so compiling begins without downloading. */
+  cacheWarm: boolean;
+  /** A complete bundle, when the teacher supplies one. */
+  bundle: string | null;
+  /** Compiling never goes to the network. */
+  offline: boolean;
+  /** The folder that holds `bin/`, `cache/` and `bundle/`, opened from the notice when the engine is missing. */
+  folder: string;
+  searched: string[];
+  /** What to tell the teacher when there is no engine; empty when there is one. Said once, here. */
+  notice: string;
+  /** Local redrawing also has the model read the figure into TikZ, so a model service has to be set up as well. */
+  modelReady: boolean;
+  /** Why the model cannot be used, and what to do about it; empty when it can. */
+  modelNotice: string;
+}
+
+/**
+ * A figure drawn again on this machine: the model writes TikZ and LaTeX compiles it, so what comes back is a page.
+ * `missingEngine` tells the editor to offer the folder, rather than offer to retry.
+ */
+export type LocalRedrawResult =
+  | { ok: true; pdf: string; engine: string }
+  | { ok: false; reason: string; missingEngine?: boolean };
+
+/**
+ * The result of compiling a sample figure with no model involved: whether local redrawing can work on this machine
+ * at all. Asked for in advance, so a missing package is found here rather than by the first real figure.
+ */
+export interface RedrawEngineCheck {
+  ok: boolean;
+  /** Which part failed; null when it passed. */
+  failure: "no-engine" | "network" | "missing-resource" | "compile" | "timeout" | "cancelled" | null;
+  /** One paragraph the teacher can act on. */
+  message: string;
+  /** How long the sample took; the first one downloads packages. */
+  seconds: number;
+  /** The engine that compiled it, for the record. */
+  engine: string;
+  /** The size of the page it produced, so an empty compile is not taken for success. */
+  bytes: number;
+  /** The packages a figure needs are on this machine now, so the next compile starts without downloading. */
+  cacheWarm: boolean;
+}
+
 export interface ChalkLeeDesktopApi {
   platform: string;
   /** Present only on Windows. */
@@ -229,6 +340,8 @@ export interface ChalkLeeDesktopApi {
   answerCloseRequest(proceed: boolean): void;
   getConversionTasks(): Promise<ConversionTask[]>;
   startConversion(request: StartConversionRequest): Promise<ConversionTask>;
+  /** Converts a Markdown original with the workspace's custom split rules, without AI. */
+  convertLocally(request: LocalConvertRequest): Promise<LocalConvertResult>;
   stopConversion(id: string): Promise<void>;
   /** Stops, continues or decides proofreading for every task of one batch. */
   conversionBatch(batchId: string, action: ConversionBatchAction): Promise<void>;
@@ -251,6 +364,18 @@ export interface ChalkLeeDesktopApi {
   onConversionPreparation(listener: (request: ConversionPreparationRequest) => void): () => void;
   reportConversionPreparation(reply: ConversionPreparationReply): void;
   conversionPreparationReady(): void;
+  /** Reads one web-address picture for conversion; the size and type limits are enforced where it downloads. */
+  fetchRemoteImage(url: string): Promise<RemoteImageFetch>;
+  /** Has the configured model draw a picture again as SVG, for the paper to keep in its place. */
+  redrawImage(request: ImageRedrawRequest): Promise<ImageRedrawResult>;
+  /** Whether this machine has a LaTeX engine, asked before a local redraw so the answer can be a notice, not a failure. */
+  redrawEngine(): Promise<RedrawEngineStatus>;
+  /** Compiles a sample figure here, without the model, to prove local redrawing really works before it is needed. */
+  checkRedrawEngine(): Promise<RedrawEngineCheck>;
+  /** Draws a picture again with LaTeX here: TikZ from the model, compiled on this machine, returned as one page. */
+  redrawImageLocally(request: ImageRedrawRequest): Promise<LocalRedrawResult>;
+  /** Opens the folder where the engine and the TeX packages go, creating it so there is somewhere to put them. */
+  openRedrawTexFolder(): Promise<void>;
   getAiSettings(): Promise<AiSettings>;
   testAiConnection(): Promise<string>;
   /** Settings window (desktop only). */
@@ -351,6 +476,21 @@ export interface ChalkLeeDesktopApi {
   chooseChalkLeeImage(): Promise<ChooseChalkLeeImageResult>;
   exportChalkLeePdf(request: ExportChalkLeePdfRequest): Promise<ExportChalkLeePdfResult>;
   exportChalkLeeDocx(request: ExportChalkLeeDocxRequest): Promise<ExportChalkLeePdfResult>;
+  exportChalkLeeMd(request: ExportChalkLeeMdRequest): Promise<ExportChalkLeeMdResult>;
+  getSplitRules(): Promise<SplitRules>;
+  saveSplitRules(rules: SplitRules): Promise<void>;
+  /** The workspace's named切题方案, with the one conversions use when none is named. */
+  getSplitSchemes(): Promise<SplitSchemeSet>;
+  saveSplitSchemes(set: SplitSchemeSet): Promise<SplitSchemeSet>;
+  activateSplitScheme(id: string): Promise<SplitSchemeSet>;
+  /** One sentence plus a few sample lines: the model proposes a scheme, nothing is saved until the teacher agrees. */
+  draftSplitScheme(request: SchemeDraftRequest): Promise<SchemeDraft>;
+  /** The first lines of a Markdown original, to start the rule dialog from what the paper actually prints. */
+  readSplitSample(sourcePath: string): Promise<string>;
+  /** Saves one scheme as a small JSON file the teacher can share. */
+  exportSplitScheme(schemeId?: string): Promise<ExportSplitSchemeResult>;
+  /** Adds the schemes in such a file to this workspace, naming collisions as copies. */
+  importSplitSchemes(): Promise<ImportSplitSchemesResult>;
   /** Reads persisted whiteboard strokes and layout for one question in one workspace document. */
   readWhiteboard(filePath: string, documentId: string, questionId: string): Promise<WhiteboardData | null>;
   /** Saves persisted whiteboard data under `.chalklee/whiteboard/`, isolated per document path. */

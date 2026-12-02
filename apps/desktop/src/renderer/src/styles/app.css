@@ -18,6 +18,7 @@
 @import "./app/math.css";
 @import "./app/tables.css";
 @import "./app/editor-status.css";
+@import "./app/batch-redraw.css";
 @import "./app/inspector.css";
 @import "./app/start-page.css";
 @import "./app/views.css";

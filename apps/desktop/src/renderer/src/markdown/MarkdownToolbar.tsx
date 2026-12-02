@@ -1,11 +1,17 @@
-import { Bold, FileDown, FileOutput, Italic, Link, List, ListOrdered, ListTodo, Minus, Plus, Printer, Quote, Redo2, Sigma, Strikethrough, Table, Undo2 } from "lucide-react";
+import { Bold, ChevronDown, FileDown, FileOutput, Italic, Link, List, ListOrdered, ListTodo, Minus, Plus, Printer, Quote, Redo2, Sigma, Strikethrough, Table, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AppSelect } from "../ui/AppSelect";
 import { SaveSplitControl, ToolbarButton } from "../editor/toolbarControls";
 import type { MarkdownBlockStyle, MarkdownFormat, MarkdownInline, MarkdownList } from "./formatting";
 
 /** The way from a note to a printable ChalkLee: convert it, follow it while it converts, then open what it became. */
-export type MarkdownConversion = { state: "idle" | "converting" | "converted"; convert(modifiedAt: number | null): void; openResult(): void };
+export type MarkdownConversion = {
+  state: "idle" | "converting" | "converted";
+  convert(modifiedAt: number | null): void;
+  openResult(): void;
+  /** Opens the described-rules dialog: the note's own first lines become the sample, so nothing has to be pasted. */
+  draftRules?(): void;
+};
 export type MarkdownSaveState = { dirty: boolean; saving: boolean; failed: boolean; message: string };
 export type MarkdownCommand = { block: MarkdownBlockStyle } | { inline: MarkdownInline } | { list: MarkdownList } | { quote: true }
   | { insert: "table" | "formula" | "rule" | "link" } | { history: "undo" | "redo" };
@@ -45,6 +51,16 @@ export function MarkdownToolbar({ format, canUndo, canRedo, editable, save, auto
     document.addEventListener("pointerdown", close); window.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", close); window.removeEventListener("keydown", escape); };
   }, [saveMenuOpen]);
+  // The conversion's own menu: rules are the one thing it cannot guess, so describing them sits beside converting.
+  const [convertMenuOpen, setConvertMenuOpen] = useState(false);
+  const convertMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!convertMenuOpen) return;
+    const close = (event: PointerEvent) => { if (!convertMenuRef.current?.contains(event.target as Node)) setConvertMenuOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setConvertMenuOpen(false); };
+    document.addEventListener("pointerdown", close); window.addEventListener("keydown", escape);
+    return () => { document.removeEventListener("pointerdown", close); window.removeEventListener("keydown", escape); };
+  }, [convertMenuOpen]);
   const button = (label: string, active: boolean, command: MarkdownCommand, icon: ReactNode) =>
     <ToolbarButton label={label} active={active} disabled={!editable} onClick={() => onCommand(command)}>{icon}</ToolbarButton>;
   const converting = conversion?.state === "converting", converted = conversion?.state === "converted";
@@ -59,12 +75,25 @@ export function MarkdownToolbar({ format, canUndo, canRedo, editable, save, auto
             onClick={onExportPdf}><FileDown size={15} /></button>
           <button type="button" className="chalklee-print-button" disabled={!!output} title="打印（⌘P）" aria-label="打印" onClick={onPrint}><Printer size={15} /><span>打印</span></button>
           {conversion ? (
-            <button type="button" className="markdown-convert-button" disabled={converting || !editable && !converted}
-              title={converted ? "打开转换出的 ChalkLee 文档" : converting ? "正在转换为 ChalkLee" : "转换为可排版、打印的 ChalkLee 文档，这份 Markdown 保留"}
-              onMouseDown={event => event.preventDefault()} onClick={onConvert}>
-              {converting ? <span className="loading-spinner" /> : <FileOutput size={15} />}
-              <span>{converted ? "打开 ChalkLee" : converting ? "转换中…" : "转换为 ChalkLee"}</span>
-            </button>
+            <div className="markdown-convert-split" ref={convertMenuRef}>
+              <button type="button" className="markdown-convert-button" disabled={converting || !editable && !converted}
+                title={converted ? "打开转换出的 ChalkLee 文档" : converting ? "正在转换为 ChalkLee" : "转换为可排版、打印的 ChalkLee 文档，这份 Markdown 保留"}
+                onMouseDown={event => event.preventDefault()} onClick={onConvert}>
+                {converting ? <span className="loading-spinner" /> : <FileOutput size={15} />}
+                <span>{converted ? "打开 ChalkLee" : converting ? "转换中…" : "转换为 ChalkLee"}</span>
+              </button>
+              <button type="button" className="markdown-convert-caret" disabled={converting} aria-haspopup="menu" aria-expanded={convertMenuOpen}
+                aria-label="更多转换方式" title="更多转换方式" onMouseDown={event => event.preventDefault()}
+                onClick={() => setConvertMenuOpen(open => !open)}>
+                <ChevronDown size={13} aria-hidden="true" />
+              </button>
+              {convertMenuOpen ? <div className="markdown-convert-menu" role="menu">
+                <button type="button" role="menuitem" onMouseDown={event => event.preventDefault()}
+                  onClick={() => { setConvertMenuOpen(false); onConvert(); }}>直接转换</button>
+                {conversion.draftRules ? <button type="button" role="menuitem" onMouseDown={event => event.preventDefault()}
+                  onClick={() => { setConvertMenuOpen(false); conversion.draftRules!(); }}>按描述切题…</button> : null}
+              </div> : null}
+            </div>
           ) : null}
         </div>
         <div className="chalklee-toolbar-group markdown-toolbar-history-group">

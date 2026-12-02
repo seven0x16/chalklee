@@ -6,6 +6,7 @@ import type { WorkspaceFileNode } from "../../../shared/contracts";
 import { Inspector, questionSteps } from "./Inspector";
 import { parseHTML } from "linkedom";
 import type { OutlineItem } from "../viewers/types";
+import type { ChalkLeeQuestionStats } from "../../../shared/document/questionStats";
 
 describe("stepping through questions", () => {
   const outline: OutlineItem[] = [
@@ -28,10 +29,10 @@ describe("stepping through questions", () => {
 describe("contextual properties presentation", () => {
   const file = { path: "/lesson.chalklee", extension: "chalklee", status: "editable", size: 2048, modifiedAt: 0 } as WorkspaceFileNode;
   const page: ChalkLeePageAppearance = { size: "A4", orientation: "portrait", marginsPt: { top: 36, right: 42, bottom: 48, left: 54 }, background: { type: "solid", color: "#ffffff" }, printBackground: false };
-  function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null }, relativePath = "lesson.chalklee") {
+  function render(questionId: string | null, currentFile: WorkspaceFileNode | null = file, currentPage = page, paper = { year: null as number | null, grade: null as number | null }, relativePath = "lesson.chalklee", questionStats?: ChalkLeeQuestionStats) {
     return renderToStaticMarkup(createElement(Inspector, {
       inspectorTarget: { owner: {} as HTMLElement, filePath: file.path, questionId, questionLabel: questionId ? "第 2 题" : null, page: currentPage, changePage: () => undefined,
-        paper, paperLead: "期中考试", changePaper: () => undefined },
+        paper, paperLead: "期中考试", questionStats, changePaper: () => undefined },
       file: currentFile, relativePath, onOutline: () => undefined,
       outline: [{ id: "q1", label: "第 1 题 · 函数", level: 1, kind: "question", target: "q1" }, { id: "q2", label: "第 2 题", level: 1, kind: "question", target: "q2" }]
     }));
@@ -66,6 +67,15 @@ describe("contextual properties presentation", () => {
     expect(html).not.toContain('aria-label="文档学科"');
     expect(html).not.toContain('aria-label="文档标签"');
     expect(html).not.toContain('aria-label="添加题目标签"');
+  });
+
+  it("shows how many recognized questions have answers and analyses", () => {
+    const html = render(null, file, page, { year: null, grade: null }, "lesson.chalklee",
+      { total: 52, withAnswer: 40, withAnalysis: 45, withoutAnswer: 12, withoutAnalysis: 7 });
+    expect(html).toContain("试题识别");
+    expect(html).toContain("道已识别试题");
+    for (const value of ["52", "40", "45", "12", "7", "有答案", "有解析", "无答案", "无解析"]) expect(html).toContain(value);
+    expect(html).toContain('class="is-warn"');
   });
 
   it("shows the paper's year and grade as read from its folders until the teacher picks one", () => {

@@ -2,6 +2,7 @@ import { getDocument, GlobalWorkerOptions } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { importAppearance } from "../../../shared/conversion/importDocument";
 import type { PreparedImport } from "../../../shared/conversion/types";
+import type { SplitRules } from "../../../shared/conversion/splitRules";
 import { extractPdfFigures } from "./pdfImages";
 import { extractPdfNativeText, pdfNativeGeometry } from "./pdfNativeText";
 import { importPdfPageImageScale, importPdfPageSize, pdfTextLayerThin } from "../../../shared/conversion/pdfPage";
@@ -11,15 +12,16 @@ import { chalkLeeColumnLayout } from "../../../shared/document/columnLayout";
 import { hasVisibleImagePixels } from "../../../shared/conversion/imageVisibility";
 
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
+import { pendingRemoteImages, remoteImageWarnings, resolveRemoteImages, type FetchRemoteImage } from "../../../shared/markdown/remoteImages";
 import { parseLatexDocument } from "../../../shared/latex/document";
 import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from "../../../shared/conversion/prepareWord";
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>): Promise<PreparedImport> {
+export async function prepareImport(sourcePath: string, data: ArrayBuffer, signal: AbortSignal, progress: (message: string) => void, companions?: Record<string, Uint8Array>, splitRules?: SplitRules, fetchImage?: FetchRemoteImage): Promise<PreparedImport> {
   if (data.byteLength > 100 * 1024 * 1024) throw new Error("单篇转换目前支持最大 100 MB 的文档，请先拆分原稿。");
   const sourceHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data))).map(byte => byte.toString(16).padStart(2, "0")).join("");
-  const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [] };
+  const result: PreparedImport = { sourcePath, sourceHash, page: importAppearance().page, units: [], warnings: [], ...(splitRules ? { splitRules } : {}) };
   const check = () => signal.throwIfAborted();
   if (/\.pdf$/i.test(sourcePath)) {
     const task = getDocument({ data: data.slice(0) });
@@ -179,7 +181,19 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
   }
   if (/\.(md|markdown)$/i.test(sourcePath)) {
     progress("正在提取 Markdown 的文字、公式、图片和表格");
-    return prepareStructuredImport(result, parseMarkdownDocument(data, signal), signal, readImage);
+    // Pictures written as web addresses become the paper's own pictures once downloaded; a reader without a
+    // downloader keeps the text form, as a preview should not reach the network.
+    const document = parseMarkdownDocument(data, signal, { keepRemoteImages: fetchImage !== undefined });
+    if (fetchImage) {
+      const pending = pendingRemoteImages(document).length;
+      if (pending) {
+        progress(`正在下载 ${pending} 张网络图片`);
+        const { downloaded, failures } = await resolveRemoteImages(document, fetchImage, signal);
+        if (downloaded) progress(`已下载 ${downloaded} 张网络图片`);
+        result.warnings.push(...remoteImageWarnings(failures));
+      }
+    }
+    return prepareStructuredImport(result, document, signal, readImage);
   }
   progress("正在提取 Word 的文字、公式、图片和表格");
   return prepareWordImport(result, data, signal, readImage);

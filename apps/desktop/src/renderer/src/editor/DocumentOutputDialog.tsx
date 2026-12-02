@@ -4,7 +4,7 @@ import type { DocumentOutputOptions } from "../../../shared/document/output";
 import { ImportDialog } from "../conversion/SingleImport";
 import { AppSelect } from "../ui/AppSelect";
 
-export type DocumentOutputAction = "pdf" | "docx" | "print";
+export type DocumentOutputAction = "pdf" | "docx" | "md" | "print";
 export function DocumentOutputDialog({ action, initialOptions, note, onConfirm, onClose }: {
   action: DocumentOutputAction;
   initialOptions: DocumentOutputOptions;
@@ -15,7 +15,7 @@ export function DocumentOutputDialog({ action, initialOptions, note, onConfirm, 
 }) {
   const [options, setOptions] = useState(initialOptions);
   const printing = action === "print";
-  return createPortal(<ImportDialog title={printing ? "打印" : action === "docx" ? "导出 Word" : "导出 PDF"}
+  return createPortal(<ImportDialog title={printing ? "打印" : action === "docx" ? "导出 Word" : action === "md" ? "导出 Markdown" : "导出 PDF"}
     className="chalklee-output-dialog" initialFocus=".chalklee-output-options input" onClose={onClose}>
     <form className="chalklee-output-options" onSubmit={event => { event.preventDefault(); onConfirm(options); }}>
       <fieldset><legend>包含内容</legend>

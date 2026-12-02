@@ -11,8 +11,8 @@ export async function availablePdfExportPath(directory: string, fileName: string
 /** Marks a default export name, so it never matches the ChalkLee or the original the tree hides beside it. */
 export const EXPORT_SUFFIX = "（导出）";
 
-export function safeExportName(value: unknown, format: "pdf" | "docx"): string {
-  const candidate = typeof value === "string" ? value.trim().replace(/\.(pdf|docx)$/i, "") : "";
+export function safeExportName(value: unknown, format: "pdf" | "docx" | "md"): string {
+  const candidate = typeof value === "string" ? value.trim().replace(/\.(pdf|docx|md)$/i, "") : "";
   const safe = candidate.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/[. ]+$/g, "").slice(0, 120);
   return `${safe || "未命名讲义"}${EXPORT_SUFFIX}.${format}`;
 }

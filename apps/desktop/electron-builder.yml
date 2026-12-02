@@ -12,6 +12,10 @@ files:
 extraResources:
   - from: out/mcp-bridge.mjs
     to: mcp-bridge.mjs
+  # Optional components, such as the LaTeX engine that local redrawing uses. Absent in a normal build; when present,
+  # the app finds them under resources/skills and needs no configuration.
+  - from: resources/skills
+    to: skills
   - from: ../../LICENSE
     to: LICENSE.txt
   - from: ../../NOTICE

@@ -38,6 +38,27 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
 
 describe("source conversion banner", () => {
+  it("offers local rule conversion and the rule editor for a Markdown original", async () => {
+    const md = { ...file, extension: "md" as const, path: "/w/讲义.md", name: "讲义.md" };
+    const callbacks = { ...handlers(), onLocalConvert: vi.fn(async () => {}), onEditRules: vi.fn() };
+    render(undefined, callbacks, md);
+    expect(labels()).toEqual(["切题方案", "本地转换（规则）", "交给外部 AI 应用", "用 ChalkLee AI 转换"]);
+    await press("本地转换（规则）");
+    expect(callbacks.onLocalConvert).toHaveBeenCalledWith(md.path);
+    await act(async () => button("切题方案")!.click());
+    expect(callbacks.onEditRules).toHaveBeenCalled();
+    expect(callbacks.onStart).not.toHaveBeenCalled();
+  });
+
+  it("offers the described-rules route before converting, for a scan that has no text to cut yet", async () => {
+    const callbacks = { ...handlers(), onDraftRules: vi.fn() };
+    render(undefined, callbacks);
+    expect(labels()).toEqual(["按描述切题", "交给外部 AI 应用", "用 ChalkLee AI 转换"]);
+    await act(async () => button("按描述切题")!.click());
+    expect(callbacks.onDraftRules).toHaveBeenCalled();
+    expect(callbacks.onStart).not.toHaveBeenCalled();
+  });
+
   it("offers both conversion methods for a DOC original and starts the selected file", async () => {
     const doc = { ...file, extension: "doc" as const, path: "/w/旧试卷.DOC", name: "旧试卷.DOC" };
     const callbacks = render(undefined, handlers(), doc);

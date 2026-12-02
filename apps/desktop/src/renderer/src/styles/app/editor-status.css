@@ -54,3 +54,30 @@
 .chalklee-question-settings-panel .chalklee-answer-picker-options button { min-width: 24px; height: 28px; font-size: var(--cm-font-size-small); }
 .chalklee-question-settings-panel .chalklee-question-option-controls { padding: 8px; gap: 6px; border: 0; border-radius: 8px; background: var(--cm-ui-surface-soft); }
 .chalklee-question-settings-panel .chalklee-question-option-controls > header select { height: 28px; }
+
+/* Always-visible recognition counts at the foot of the paper, independent of the right pane. */
+.chalklee-editor-question-stats-bar {
+  display: flex;
+  flex: 0 0 34px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 34px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0 12px;
+  border-top: .5px solid var(--cm-ui-divider);
+  background: var(--cm-ui-surface-bright);
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.chalklee-editor-question-stats-bar::-webkit-scrollbar { display: none; }
+.chalklee-editor-question-stats-label { color: var(--cm-ui-heading); font-weight: 650; }
+.chalklee-editor-question-stats-bar strong { color: var(--cm-ui-heading); font-variant-numeric: tabular-nums; }
+.chalklee-editor-question-stats-bar strong.is-ok { color: var(--cm-ui-success); }
+.chalklee-editor-question-stats-bar strong.is-warn { color: var(--cm-ui-warning); }
+.chalklee-editor-question-stats-sep { flex: 0 0 1px; height: 14px; background: var(--cm-ui-divider); }
+.chalklee-editor-question-stats-hint { margin-left: auto; color: var(--cm-ui-subtle); }

@@ -11,6 +11,8 @@ export interface AppSelectOption {
   meta?: string;
   /** Actions do not reserve a column for a selection check. */
   action?: boolean;
+  /** Inline style for the label itself, so a font can be listed in its own face. */
+  style?: import("react").CSSProperties;
 }
 
 export function nextAppSelectOption(options: readonly AppSelectOption[], current: number, direction: 1 | -1) {

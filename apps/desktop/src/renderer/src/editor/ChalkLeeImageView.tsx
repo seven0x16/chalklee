@@ -1,6 +1,6 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
-import { AlignCenter, AlignLeft, AlignRight, Crop, GripVertical, ImageIcon, Sparkles, Trash2 } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Crop, Focus, GripVertical, ImageIcon, PenTool, Sigma, Sparkles, Trash2 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
@@ -13,6 +13,7 @@ import { chalkLeeImageWidthPreset } from "./editing";
 import { chalkLeeRecognizableImage, useChalkLeeImageAssistant } from "./questionAssistant";
 import { chalkLeeImageSizeTransaction, constrainChalkLeeImageSize, resizeChalkLeeImage, type ChalkLeeImageResizeGeometry, type ChalkLeeImageResizeHandle, type ChalkLeeImageSize } from "./imageResize";
 import { ChalkLeeImageDisplayContext, ChalkLeeImagePictureEditingContext } from "./imageDisplayUrls";
+import { useChalkLeeImageRedraw } from "./imageRedraw";
 
 const handles = { nw: "左上角", ne: "右上角", sw: "左下角", se: "右下角" } as const;
 
@@ -76,6 +77,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   const width = chalkLeeImageWidthPreset(node.attrs.widthPt);
   const alignment = inline ? "left" : layout === "wrap-left" ? "left" : layout === "wrap-right" ? "right" : node.attrs.textAlign === "right" ? "right" : node.attrs.textAlign === "left" ? "left" : "center";
   const askImageAssistant = useChalkLeeImageAssistant();
+  const pictureActions = useChalkLeeImageRedraw();
   const recognizable = Boolean(askImageAssistant && editable && !inline && chalkLeeRecognizableImage(editor.state.doc, String(node.attrs.id)));
   const [crop, setCrop] = useState<ChalkLeeCropRect | null>(null);
   useEffect(() => { if (!editable) setCrop(null); }, [editable]);
@@ -321,6 +323,9 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
           {next ? <button type="button" onClick={() => pairWith(String(next.node.attrs.id))}>与下一题图并排</button> : null}
         </>}
         {loaded && picturesEditable ? <button type="button" title="裁剪图片，去掉多余的部分" onClick={() => setCrop(CHALKLEE_FULL_CROP)}><Crop size={12} />裁剪</button> : null}
+        {loaded && picturesEditable && pictureActions ? <button type="button" title="放大并锐化这张图，内容不变；适合扫描件、截图，可撤销" onClick={() => pictureActions.sharpen(String(node.attrs.id))}><Focus size={12} />清晰化</button> : null}
+        {loaded && picturesEditable && pictureActions ? <button type="button" title="用 ChalkLee AI 把这张图重画成矢量图形，原位替换，可撤销" onClick={() => pictureActions.redraw(String(node.attrs.id))}><PenTool size={12} />AI 重绘</button> : null}
+        {loaded && picturesEditable && pictureActions ? <button type="button" title="让模型把这张图重画成 TikZ，再由本机 LaTeX 编成高清图；需要已配置的模型服务与本机引擎，可撤销" onClick={() => pictureActions.redrawLocal(String(node.attrs.id))}><Sigma size={12} />本地重绘</button> : null}
         {picturesEditable ? <button type="button" title="换一张图片，大小和排版不变；也可选中图片后直接粘贴" onClick={() => editor.view.dom.dispatchEvent(new CustomEvent(CHALKLEE_REPLACE_IMAGE_EVENT, { detail: { nodeId: String(node.attrs.id) } }))}>替换</button> : null}
         {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={12} />识别题目</button> : null}
         <button type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(value => !value)}>说明</button>

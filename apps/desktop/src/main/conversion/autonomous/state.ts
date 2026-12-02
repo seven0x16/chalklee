@@ -13,6 +13,7 @@ import { cropImportFigure } from "../sharpFigures";
 import type { ImportBox } from "../transcript";
 import { importNumberedBlankMatches, wordAnalysisLabel, wordAnswerLabel, wordSourceEntries } from "../../../shared/conversion/wordSource";
 import { importNumberedFirstOption, importPunctuatedQuestionStart, importQuestionAnchors } from "../../../shared/conversion/questionAnchors";
+import { questionStartAt } from "../../../shared/conversion/splitRules";
 import { applyAutonomousLayout, type AutonomousLayout } from "./layout";
 import { auditImportContent, captureImportContent, importQuestionInventory } from "../contentAudit";
 import { workingReferenceInput } from "../referenceSources";
@@ -224,9 +225,17 @@ export function assessAutonomousDraft(input: PreparedImport, draft: AutonomousDr
   for (const unit of input.units.filter(unit => unit.nativeReferences)) for (const entry of wordSourceEntries(unit.blocks, unit.sourceRoles, unit.sourceQuestionNumbers)) {
     // The printed number, not the program's guess: a number printed twice (the paper, then a commentary reprinting
     // its questions) leaves the guess empty.
-    const printed = importPunctuatedQuestionStart(entry.text);
+    const printed = questionStartAt(entry.text, input.splitRules);
     // A bold question line can be read as a title; one the agent really keeps as a title is not among these references.
-    if (!topLevelRefs.has(entry.ref) || !["body", "heading"].includes(entry.role) || !printed || organizedNumbers.has(printed) || !organizedNumbers.has(String(Number(printed) - 1)) || strandedNumbers.has(printed)) continue;
+    // A question numbered 1 has no predecessor to require. Flag it only when the
+    // next question was organized (a real run starting at 1); a lone `1.` in
+    // commentary appended after the paper is not a missing question.
+    const printedNumber = Number(printed);
+    const hasPredecessor = Number.isFinite(printedNumber) && printedNumber > 1
+      ? organizedNumbers.has(String(printedNumber - 1))
+      : organizedNumbers.has(String(printedNumber + 1));
+    if (!topLevelRefs.has(entry.ref) || !["body", "heading"].includes(entry.role) || !printed || organizedNumbers.has(printed)
+      || !hasPredecessor || strandedNumbers.has(printed)) continue;
     strandedNumbers.add(printed);
     issues.push(`第${printed}题留在了题外：${entry.ref}（“${entry.text.slice(0, 24)}”）印着题号，却不在任何题目里。整理成第${printed}题，有共用材料或小问时整理为题组；确属原稿说明时保持原样再次 finish。`);
   }

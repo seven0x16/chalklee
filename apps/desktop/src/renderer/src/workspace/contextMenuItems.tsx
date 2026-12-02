@@ -1,8 +1,8 @@
-import { Copy, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, Trash2, FolderRoot } from "lucide-react";
+import { Copy, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw, FileInput, FileOutput, FileSearch, FileX, Undo2, Scissors, ClipboardPaste, Files, Pencil, Trash2, FolderRoot, Sparkles } from "lucide-react";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
-import { canSkipConversion, isMarkdownKind } from "../../../shared/document/kinds";
+import { canSkipConversion, isConvertibleKind, isMarkdownKind } from "../../../shared/document/kinds";
 import type { AppContextMenuItem } from "../ui/AppContextMenu";
 import { workspaceCreationDirectory } from "./creation";
 import { canPasteWorkspaceEntry } from "./mutations";
@@ -39,7 +39,16 @@ export interface WorkspaceContextMenuActions {
 export interface WorkspaceTreeConversion {
   /** How many originals here still need converting; the item shows only when some do. */
   count(node: WorkspaceNode): number;
-  onConvert(node: WorkspaceNode): void;
+  onConvert(node: WorkspaceNode, schemeId?: string): void;
+  /** Local rule-based conversion of a single Markdown original, without AI. */
+  onLocalConvert?(file: WorkspaceFileNode, schemeId?: string): void;
+  /** Describes the cutting standard in one sentence; the rules it derives are saved as a scheme. */
+  onDraftRules?(file: WorkspaceFileNode): void;
+  /** The切题方案 offered under the conversion items, the active one marked. */
+  schemes?: readonly { id: string; name: string }[];
+  activeSchemeId?: string;
+  /** Opens the settings where schemes are edited. */
+  onEditSchemes?(): void;
   /** The same for several selected entries together, counted like a folder. */
   countEntries?(nodes: WorkspaceNode[]): number;
   onConvertEntries?(nodes: WorkspaceNode[]): void;
@@ -73,8 +82,31 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
     );
   }
   const converting = canManage && conversion && (node.kind === "directory" || node.extension !== "chalklee") ? conversion.count(node) : 0;
+  // The scheme is picked where the conversion is started: the active one is marked, editing opens settings.
+  const schemeMenu = (run: (schemeId?: string) => void): AppContextMenuItem[] | undefined => {
+    const schemes = conversion?.schemes ?? [];
+    if (!schemes.length) return undefined;
+    return [
+      ...schemes.map(scheme => ({
+        value: `convert-scheme:${scheme.id}`, label: scheme.name, icon: null,
+        meta: scheme.id === conversion?.activeSchemeId ? "当前" : undefined,
+        onSelect: () => run(scheme.id)
+      })),
+      ...(conversion?.onEditSchemes ? [{ value: "convert-scheme-edit", label: "编辑切题方案…", icon: null, separatorBefore: true, onSelect: () => conversion.onEditSchemes!() }] : [])
+    ];
+  };
   if (converting) contextItems.push({ value: "convert", label: node.kind === "file" ? isMarkdownKind(node.extension) ? "转换为 ChalkLee" : "用 ChalkLee AI 转换" : `转换原稿（${converting} 份）`, icon: <FileOutput size={14} />,
-    disabled: editing, onSelect: () => conversion!.onConvert(node) });
+    disabled: editing, submenu: schemeMenu(schemeId => conversion!.onConvert(node, schemeId)), onSelect: () => conversion!.onConvert(node) });
+  if (canManage && node.kind === "file" && isMarkdownKind(node.extension) && conversion?.onLocalConvert) {
+    contextItems.push({ value: "convert-local", label: "本地转换（自定义规则）", icon: <FileOutput size={14} />,
+      disabled: editing, submenu: schemeMenu(schemeId => conversion.onLocalConvert!(node, schemeId)),
+      onSelect: () => conversion.onLocalConvert!(node) });
+  }
+  // A scan has no text to paste as a sample, but a Markdown one does; both can have their rules described in words.
+  if (canManage && node.kind === "file" && isConvertibleKind(node.extension) && conversion?.onDraftRules) {
+    contextItems.push({ value: "convert-draft-rules", label: "按描述切题…", icon: <Sparkles size={14} />,
+      disabled: editing, onSelect: () => conversion.onDraftRules!(node) });
+  }
   // An original without a ChalkLee can be kept for reading, like a textbook, and brought back later.
   if (canManage && conversion?.onSetNeeded && node.kind === "file" && canSkipConversion(node.extension) && !node.convertedTo?.length && !node.earlierConversions?.length) {
     const needed = !!node.noConversion;

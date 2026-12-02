@@ -639,6 +639,18 @@ describe("whole-document autonomous import", () => {
     const issues = assessAutonomousDraft(input, draft, compileAutonomousDraft(input, template, draft));
     expect(issues.filter(issue => issue.includes("留在了题外"))).toEqual([expect.stringContaining("第18题留在了题外")]);
   });
+  it("flags the first printed question left outside every question", () => {
+    const paragraph = (id: string, text: string) => ({ type: "paragraph" as const, attrs: { id }, content: [{ type: "text" as const, text }] });
+    input.units = [{ id: "part_1", label: "第1部分", nativeReferences: true, images: [], blocks: [
+      paragraph("source_1", "1. 第一题"), paragraph("source_2", "2. 第二题")] }];
+    const draft = newAutonomousDraft();
+    const template = makeDocument("test", input, "source.docx");
+    draft.fragments = [{ ...fragment("all", 0, "part_1", [
+      { ref: "source_1" },
+      { type: "question", number: "2", kind: "free-response", stem: [{ ref: "source_2", stripPrefix: "2." }] }]), warnings: [], continuesPrevious: false }];
+    const issues = assessAutonomousDraft(input, draft, compileAutonomousDraft(input, template, draft));
+    expect(issues.filter(issue => issue.includes("留在了题外"))).toEqual([expect.stringContaining("第1题留在了题外")]);
+  });
   it("accepts a named crop beginning with page_ and preserves source preparation warnings", () => {
     input.warnings = ["原稿页边存在模糊内容"];
     const draft = newAutonomousDraft();

@@ -24,3 +24,7 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# The optional LaTeX engine for local redrawing: ~50 MB per binary, plus downloaded packages.
+apps/desktop/resources/skills/*/bin/
+apps/desktop/resources/skills/*/cache/

@@ -2,7 +2,8 @@ import JSZip from "jszip";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { importAppearance } from "./importDocument";
-import { prepareWordImport, type ImportWordImage } from "./prepareWord";
+import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from "./prepareWord";
+import { defaultPage, type WordAsset, type WordDocument } from "@chalklee/word";
 import { wordSourceEntries } from "./wordSource";
 import type { PreparedImport } from "./types";
 import { docFixture, join, nativeEquationFixture, pictureFixture, pngFixture, sprm } from "../../../../../packages/word/test-fixtures/binaryDoc";
@@ -22,6 +23,12 @@ const image: ImportWordImage = async (asset, width = 100, height = 50, role) => 
 const convert = (data: ArrayBuffer, readImage = image, signal = new AbortController().signal) => prepareWordImport({
   sourcePath: "/workspace/source.docx", sourceHash: "immutable-source", page: importAppearance().page, units: [], warnings: []
 }, data, signal, readImage);
+/** A Markdown picture kept as a web address: its bytes arrive from the downloader, or never do. */
+const remotePicture = (asset: WordAsset): WordDocument => ({
+  format: "markdown", warnings: [], assets: [asset],
+  sections: [{ blocks: [{ kind: "paragraph", id: "p1", inlines: [{ kind: "image", asset: 0, alt: "第5题图" }], style: {}, textStyle: {} }],
+    page: defaultPage(), header: [], footer: [] }]
+});
 function nodes(value: unknown): any[] {
   if (!value || typeof value !== "object") return [];
   if (Array.isArray(value)) return value.flatMap(nodes);
@@ -264,5 +271,25 @@ describe("Word conversion through the shared Word reader", () => {
     const before = bytes.slice(0), controller = new AbortController();
     await expect(convert(bytes, async (...args) => { controller.abort(); return image(...args); }, controller.signal)).rejects.toThrow();
     expect(bytes).toEqual(before);
+  });
+
+  it("uses a downloaded web-address picture as the paper's own picture", async () => {
+    const model = remotePicture({ bytes: png, mime: "image/png", remote: "https://a.test/x.png" });
+    const result = await prepareStructuredImport({
+      sourcePath: "/workspace/a.md", sourceHash: "s", page: importAppearance().page, units: [], warnings: []
+    }, model, new AbortController().signal, image);
+    expect(nodes(result.units).filter(n => n.type === "imageInline")).toHaveLength(1);
+    expect(result.units.flatMap(unit => unit.images)).toHaveLength(1);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("prints a web-address picture that never downloaded, so the paper still opens", async () => {
+    const model = remotePicture({ bytes: new Uint8Array(0), mime: "", remote: "https://cdn.example.com/image5-3.jpg" });
+    const result = await prepareStructuredImport({
+      sourcePath: "/workspace/a.md", sourceHash: "s", page: importAppearance().page, units: [], warnings: []
+    }, model, new AbortController().signal, async () => { throw new Error("没有可读的图片"); });
+    expect(bodyText(result)).toContain("[图片：第5题图] (https://cdn.example.com/image5-3.jpg)");
+    // The conversion reports the failed download once, with its count; here the picture simply stays readable text.
+    expect(result.units.flatMap(unit => unit.images)).toHaveLength(0);
   });
 });

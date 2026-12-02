@@ -10,6 +10,7 @@ import type { ImportModelCall, ImportProgress, ImportUnit, PreparedImport } from
 import { checkPdfNativeText } from "./pdfNativeText";
 import { checkPdfTranscriptText, closestPrintedLine, pdfMissingBlankLines, pdfMissingPrintedLines } from "./pdfTextFidelity";
 import { wordSourceText } from "../../shared/conversion/wordSource";
+import { compileSplitRules } from "../../shared/conversion/splitRules";
 import { assertPdfTranscriptFigures, checkPdfTranscriptFigures, completePdfFigureStrokes, duplicatePdfFigureBounds, figureIssueParts, groupAdjacentPdfFigures, repairPdfTranscriptFigures, settledFigureKey, strayMarkFigureIssue } from "./pdfFigureFidelity";
 import { pdfFigureRepairCandidates } from "./pdfFigureCandidates";
 import { checkPdfTranscriptNumbers } from "./pdfNumberFidelity";
@@ -96,7 +97,7 @@ export async function preparePdfReferences(options: {
     if (announced || !options.textReady || input.units.some((_, at) => !settled[at])) return;
     announced = true;
     const early = settled.map(unit => ({ ...unit! }));
-    assignPdfSourceRoles(early);
+    assignPdfSourceRoles(early, compileSplitRules(input.splitRules));
     options.textReady({ ...input, units: early });
   };
   /**
@@ -419,6 +420,6 @@ export async function preparePdfReferences(options: {
   const prepared = modelDown ? units : await omitVerifiedPdfWatermarks(units, new Set(reports.filter(report => report.recognition === "native-text").map(report => report.id)),
     cacheDirectory, credentials, signal, observe, options.cachedOnly);
   if (!prepared) return undefined;
-  assignPdfSourceRoles(prepared);
+  assignPdfSourceRoles(prepared, compileSplitRules(input.splitRules));
   return { input: { ...input, units: prepared, warnings: [...new Set(warnings)] }, calls, cachedUnits, units: reports, failure: modelDown || failure, failedUnits };
 }
