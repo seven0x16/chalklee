@@ -1,5 +1,6 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
+import { opensUnclaimedQuestion } from "./secondChoices";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { compileOptionalSplitRules, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
@@ -70,6 +71,20 @@ function questionCandidates(entries: Entry[], placed: Set<string>, compiled?: Co
       // Several options printed on one line stay with the stem rather than being cut by guesswork.
       if (option?.[1] === String.fromCharCode(65 + open.options.length) && importOptionAnchors(entry.text).length <= 1)
         open.options.push({ label: option[1], content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] });
+      else if (option?.[1] === "A" && open.options.length && importOptionAnchors(entry.text).length <= 1) {
+        // The line above the run is the new question's first line, when it opens a question; without one there is no
+        // stem to give that question, so the run stays where it is and the question is asked about as before.
+        const above = entries[at - 1];
+        const head = above && above !== entry && open.entries.includes(above) && opensUnclaimedQuestion(above.text) ? above : undefined;
+        if (!head) { open.unclear = true; return; }
+        open.entries.splice(open.entries.indexOf(head), 1);
+        // The two runs explain each other: what looked unreadable a moment ago now reads as two questions.
+        open.unclear = false;
+        open = { number: "", at: at - 1, entries: [head, entry], stem: [{ ref: head.ref }],
+          options: [{ label: "A", content: [{ ref: entry.ref, stripPrefix: option[0].trim() }] }], answer: [], analysis: [] };
+        found.push(open);
+        return;
+      }
       else if (open.options.length) open.unclear = true;
       else {
         open.stem.push({ ref: entry.ref });

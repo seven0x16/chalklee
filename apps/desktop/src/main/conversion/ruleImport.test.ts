@@ -18,6 +18,37 @@ const { importDocumentByRules, previewRuleConversion } = await import("./ruleImp
 let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
 
+describe("a question whose choices begin again", () => {
+  it("is read as two questions instead of being lost over the number it could not read", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-second-")));
+    const blank = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const line = (id: string, words: string) => ({ type: "paragraph", attrs: { id }, content: [{ type: "text", text: words }] });
+    const blocks = [
+      line("p1_1", "1. 下列正确的是（  ）"), line("p1_a", "A．一"), line("p1_b", "B．二"),
+      // The number of the next question was printed in a form the reading cannot see; its choices begin again at A.
+      line("p1_head", "（2）求这个函数的解析式"), line("p1_c", "A．三"), line("p1_d", "B．四"),
+      line("p1_3", "3. 第三题（  ）"), line("p1_e", "A．五"), line("p1_f", "B．六")
+    ];
+    const sourcePath = path.join(root, "卷.pdf"), bytes = new Uint8Array([37, 80, 68, 70]);
+    await writeFile(sourcePath, bytes);
+    const signal = new AbortController().signal;
+    const unit = { id: "page_1", label: "第 1 页", page: 1, blocks: [], images: [{ id: "page_1", dataUrl: blank, widthPt: 595, heightPt: 842 }],
+      pdfText: { candidate: false, reason: "", blocks: [], lines: [], omittedMargins: [], local: { reason: "", blocks,
+        lines: blocks.map((block, at) => ({ ref: block.attrs.id, text: block.content[0].text, box: [80, 100 + at * 40, 800, 30] })), regions: [] } } };
+    const input = { sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, warnings: [],
+      splitRules: compileMarkerRules({ version: 1, rules: [] }), units: [unit] };
+    const result = await importDocumentByRules(root, input as any, signal, () => {});
+    const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    const questions = (document.content.content as any[]).filter(block => block.type === "question");
+    expect(questions.map(question => question.attrs.number)).toEqual([{ mode: "fixed", label: "1" }, { mode: "none" }, { mode: "fixed", label: "3" }]);
+    const letters = (question: any) => question.content.find((region: any) => region.type === "optionGroup")?.content.map((option: any) => option.attrs.label);
+    expect(questions.map(letters)).toEqual([["A", "B"], ["A", "B"], ["A", "B"]]);
+    // The line above the second run is the new question's stem, not the tail of the one before it.
+    expect(importText(questions[0].content[0])).not.toContain("（2）");
+    expect(importText(questions[1].content[0])).toContain("（2）求这个函数的解析式");
+  });
+});
+
 describe("converting by rules", () => {
   it("turns the teacher's markers into questions and saves the document beside the original, without a model", async () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));

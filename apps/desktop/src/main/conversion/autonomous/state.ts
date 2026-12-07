@@ -12,6 +12,7 @@ import { dropRepeatedEndings } from "../repeatedEndings";
 import { missingChoiceNotices } from "../missingChoices";
 import { joinBrokenLines } from "../brokenLines";
 import { takeBackChoices } from "../strayChoices";
+import { splitSecondChoiceRuns } from "../secondChoices";
 import { skippedNumbers } from "../skippedNumbers";
 import { groupMaterials } from "../materials";
 import { arrangePictureRows } from "../pictureRows";
@@ -202,6 +203,8 @@ export function compileAutonomousDraft(input: PreparedImport, template: ChalkLee
   for (const [latex, count] of dropRepeatedEndings(document)) repeated.removedFormulas.set(latex, (repeated.removedFormulas.get(latex) ?? 0) + count);
   document.content.content = document.content.content.flatMap(ungroupBareQuestions);
   takeBackChoices(document);
+  // Two sets of choices in one question mean the number of the next question went unread: it is put back as a question.
+  notices.push(...splitSecondChoiceRuns(document).map(message => ({ message })));
   groupMaterials(document);
   applyImportScores(document); applyAutonomousLayout(document, draft.layout); normalizeImportLayout(document, input);
   joinBrokenLines(document);
