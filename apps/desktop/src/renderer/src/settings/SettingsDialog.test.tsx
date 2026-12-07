@@ -80,6 +80,8 @@ const api = (deepSeek = false) => ({
   openAppUpdateDownload: vi.fn(async () => undefined),
   onAppUpdateState: vi.fn(() => () => undefined),
   getMcpSettings: vi.fn(async () => ({ enabled: true, running: true, url: "http://127.0.0.1:5274/mcp", launch: { command: "/app", args: ["/bridge.js"], env: { ELECTRON_RUN_AS_NODE: "1" } }, activeAgentConversions: 0, platform: "darwin" })),
+  getCloseToTray: vi.fn(async () => true),
+  setCloseToTray: vi.fn(async (enabled: boolean) => enabled),
   saveAiService: vi.fn(async (_draft: AiServiceDraft) => ({ ...services, savedId: "s1" })),
   deleteAiService: vi.fn(async (_id: string) => services),
   selectAiModel: vi.fn(async (serviceId: string, model: string) => ({ ...services, current: { serviceId, model } })),

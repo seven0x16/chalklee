@@ -1,11 +1,11 @@
 import { Check, Monitor, Moon, Sun } from "lucide-react";
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AppSelect } from "../ui/AppSelect";
 import { setChalkLeeChineseFont, setChalkLeeLatinFont, useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { useLocalFontFamilies } from "../editor/localFonts";
 import { chineseFontOptions, latinFontOptions } from "./fontOptions";
 import { THEME_COLOR_OPTIONS, getThemeColorOption, getThemeVariant, type EffectiveAppearance, type ThemeColor, type ThemeMode } from "../theme/themes";
-import { SettingsGroup, SettingsPageHeader, SettingsRow } from "./settingsControls";
+import { SettingsGroup, SettingsPageHeader, SettingsRow, SettingsSwitch, settingsErrorMessage } from "./settingsControls";
 
 export interface AppearanceControls {
   mode: ThemeMode;
@@ -33,6 +33,23 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
   const { families: localFamilies, load: loadLocalFonts } = useLocalFontFamilies();
   const chineseOptions = useMemo(() => chineseFontOptions(localFamilies), [localFamilies]);
   const latinOptions = useMemo(() => latinFontOptions(localFamilies), [localFamilies]);
+  // null until the main process answers, so the switch never claims a state the app does not have.
+  const [closeToTray, setCloseToTray] = useState<boolean | null>(null);
+  const [windowSaving, setWindowSaving] = useState(false);
+  const [windowError, setWindowError] = useState("");
+  useEffect(() => {
+    let current = true;
+    window.chalkLee.getCloseToTray().then(value => { if (current) setCloseToTray(value); })
+      .catch(error => { if (current) setWindowError(settingsErrorMessage(error)); });
+    return () => { current = false; };
+  }, []);
+  const toggleCloseToTray = (enabled: boolean) => {
+    const previous = closeToTray;
+    setCloseToTray(enabled); setWindowSaving(true); setWindowError("");
+    window.chalkLee.setCloseToTray(enabled).then(value => setCloseToTray(value))
+      .catch(error => { setCloseToTray(previous); setWindowError(settingsErrorMessage(error)); })
+      .finally(() => setWindowSaving(false));
+  };
   return <div className="settings-general">
     <SettingsPageHeader title="通用" />
     <SettingsGroup>
@@ -61,6 +78,14 @@ export function GeneralSettings({ appearance }: { appearance: AppearanceControls
             </button>;
           })}
         </div>
+      </SettingsRow>
+    </SettingsGroup>
+    <SettingsGroup title="窗口">
+      <SettingsRow id="general-close-to-tray" label="关闭窗口时收进托盘" error={windowError || undefined}
+        description={closeToTray === false
+          ? "点关闭就退出 ChalkLee，有未保存的文档时会先询问。"
+          : "点关闭只是把窗口收进任务栏的通知区域，转换和未保存的文档都照旧；要彻底退出，右键托盘图标选「退出 ChalkLee」。"}>
+        <SettingsSwitch checked={closeToTray ?? true} disabled={closeToTray === null || windowSaving} label="关闭窗口时收进托盘" onChange={toggleCloseToTray} />
       </SettingsRow>
     </SettingsGroup>
     <SettingsGroup title="文档默认字体" footnote="文档在“样式 › 正文”里另选过的，以文档为准。">

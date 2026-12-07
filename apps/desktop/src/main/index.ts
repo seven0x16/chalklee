@@ -52,6 +52,8 @@ import { workspacePathContains } from "../shared/workspace/paths";
 import { conversionDeletable, conversionInstruction, conversionIsActive } from "../shared/conversion/tasks";
 import { handleDesktop, invokeDesktop } from "./desktopHandlers";
 import { createUnsavedCloseGuard } from "./unsavedClose";
+import { createTrayCloseGuard } from "./trayClose";
+import { createAppTray, type AppTray } from "./tray";
 import { ExternalImportService } from "./conversion/externalSession";
 import { LocalAgentServer } from "./agent/localServer";
 import { DesktopDocumentLinks, resolveDesktopDocumentTarget } from "./workspace/documentLinks";
@@ -190,6 +192,32 @@ const unsavedClose = createUnsavedCloseGuard({
   reveal: revealMainWindow,
   proceed: kind => { if (kind === "quit") app.quit(); else mainWindow?.close(); },
   edited: unsaved => { if (process.platform === "darwin" && mainWindow && !mainWindow.isDestroyed()) mainWindow.setDocumentEdited(unsaved); }
+});
+/** The notification-area icon: with the window hidden it is the way back, and the only way to quit. */
+let appTray: AppTray | null = null;
+/** Settings → 通用 decides whether closing hides the window; read before the window exists and on every change. */
+let closeToTray = true;
+/** The icon belongs to the habit: with the habit off, nothing is ever hidden, so nothing needs a way back. */
+function keepTrayFor(enabled: boolean): void {
+  closeToTray = enabled;
+  if (!enabled) {
+    appTray?.close();
+    appTray = null;
+    return;
+  }
+  if (appTray) return;
+  appTray = createAppTray({
+    show: () => { if (app.isReady()) revealMainWindow(); },
+    quit: () => app.quit()
+  });
+  if (!appTray) console.warn("[tray] 无法加载托盘图标，关闭窗口将结束 ChalkLee");
+}
+const trayClose = createTrayCloseGuard({
+  tray: () => appTray !== null,
+  closeToTray: () => closeToTray,
+  quitting: () => quitting,
+  hide: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide(); },
+  quit: () => app.quit()
 });
 let localAgentServer: LocalAgentServer | undefined;
 let localAgentServerError: string | undefined;
@@ -466,8 +494,17 @@ function createWindow(): void {
   mainWindow.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) { unsavedClose.reset(); desktopDocumentLinks.notReady(); assistantUi.notReady(); }
   });
-  // Unsaved documents hold the close until the teacher decides in the app; the page's own guard then lets go.
-  mainWindow.on("close", event => { if (unsavedClose.hold(quitting ? "quit" : "close")) event.preventDefault(); });
+  // Closing the window only hides it: the documents stay open with their edits, so nothing is asked. Only a quit
+  // ends the session, and that question is the one that must not be hidden away.
+  mainWindow.on("close", event => {
+    if (quitting) return;
+    if (!unsavedClose.asking && trayClose.close()) {
+      event.preventDefault();
+      if (trayClose.takeHint()) appTray?.hint();
+      return;
+    }
+    if (unsavedClose.hold("close")) event.preventDefault();
+  });
   mainWindow.webContents.on("will-prevent-unload", event => { if (unsavedClose.approved) event.preventDefault(); });
   const editorOwner = `desktop:${mainWindow.webContents.id}`;
   mainWindow.on("closed", () => {
@@ -476,7 +513,6 @@ function createWindow(): void {
     desktopDocumentLinks.notReady();
     assistantUi.notReady();
     mainWindow = null;
-    if (process.platform !== "darwin") app.quit();
   });
   installQaHarness(mainWindow);
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -814,6 +850,12 @@ function registerSettingsIpc(): void {
     await localAgentServer?.setMcpEnabled(preferences.mcpEnabled);
     console.info(`[chalklee-mcp] 外部连接${preferences.mcpEnabled ? "已开启" : "已关闭"}`);
     return mcpSettingsView();
+  });
+  ipcMain.handle("settings:close-to-tray", async event => { fromWindow(event); return (await readAppPreferences()).closeToTray; });
+  ipcMain.handle("settings:set-close-to-tray", async (event, enabled: unknown) => {
+    fromWindow(event);
+    keepTrayFor((await updateAppPreferences({ closeToTray: enabled === true })).closeToTray);
+    return closeToTray;
   });
   ipcMain.handle("settings:about", event => { fromWindow(event); return aboutInfo(); });
   ipcMain.handle("settings:update-state", event => { fromWindow(event); return updateService().getState(); });
@@ -1816,7 +1858,7 @@ async function startLocalAgentServer() {
   console.info(`[chalklee-mcp] ${connection.mcpUrl}（外部连接${localAgentServer.mcpAvailable ? "已开启" : "已关闭"}）`);
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   protocol.handle(HTML_PAGE_SCHEME, request => serveHtmlPageRequest(htmlPages, request, url => net.fetch(url)));
   protocol.handle(PLUGIN_SCHEME, request => pluginServer.serve(request));
   // The page's policy already refuses these; this holds even if a plugin frame found a way around it.
@@ -1873,6 +1915,9 @@ app.whenReady().then(() => {
   void conversionQueue.ready.catch(error => console.error("[conversion:restore]", error));
   setInterval(() => { void conversionQueue.expireExternal().catch(error => console.error("[conversion:external-idle]", error)); }, 10_000).unref();
   registerIpc();
+  // Read before the window exists, so the very first close already follows the teacher's choice; the icon too, since
+  // a close at the first moment must find where to hide to.
+  keepTrayFor((await readAppPreferences()).closeToTray);
   createWindow();
   void startLocalAgentServer().catch(error => console.error("[chalklee-mcp] 服务启动失败", error));
   if (!process.env.CHALKLEE_DISABLE_AUTO_UPDATE) {
@@ -1883,13 +1928,17 @@ app.whenReady().then(() => {
     startupUpdateTimer.unref();
   }
   app.on("activate", () => {
+    // The window may be hidden rather than gone: the Dock icon brings it back either way.
     if (!mainWindow) createWindow();
+    else revealMainWindow();
   });
   app.on("browser-window-focus", () => conversionAnnouncer.seen());
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  // The icon keeps ChalkLee running with no window, which is the whole point of hiding there; without one — the
+  // image failed to load — nothing could ever show a window again, so the app ends the way it used to.
+  if (process.platform !== "darwin") trayClose.allWindowsClosed();
 });
 
 // The main window reports its own page; these are conversion workers, previews and plugin pages.
@@ -1920,6 +1969,9 @@ app.on("before-quit", event => {
     // producers first, then drain the question bank's durable writes.
     await questionBank.dispose().catch(error => console.error("[question-bank] 退出时无法完成写入", error));
     conversionWorker.close();
+    // The icon is the last way back into a session that is ending; take it away with the window.
+    appTray?.close();
+    appTray = null;
     shutdownComplete = true;
     app.quit();
   });

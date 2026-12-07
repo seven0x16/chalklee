@@ -7,9 +7,11 @@ export { defaultBridgeDataDirectory } from "../agent/mcpConnectionFile";
 
 export interface AppPreferences {
   mcpEnabled: boolean;
+  /** Closing the main window hides it in the notification area instead of ending the session. */
+  closeToTray: boolean;
   dismissedUpdateVersion?: string;
 }
-const DEFAULT_PREFERENCES: AppPreferences = { mcpEnabled: true };
+const DEFAULT_PREFERENCES: AppPreferences = { mcpEnabled: true, closeToTray: true };
 const preferencesPath = () => path.join(app.getPath("userData"), "app-preferences.json");
 
 export async function readAppPreferences(): Promise<AppPreferences> {
@@ -18,6 +20,7 @@ export async function readAppPreferences(): Promise<AppPreferences> {
     const dismissed = typeof value.dismissedUpdateVersion === "string" && value.dismissedUpdateVersion.trim() ? value.dismissedUpdateVersion.trim() : undefined;
     return {
       mcpEnabled: typeof value.mcpEnabled === "boolean" ? value.mcpEnabled : DEFAULT_PREFERENCES.mcpEnabled,
+      closeToTray: typeof value.closeToTray === "boolean" ? value.closeToTray : DEFAULT_PREFERENCES.closeToTray,
       ...(dismissed ? { dismissedUpdateVersion: dismissed } : {})
     };
   } catch { return { ...DEFAULT_PREFERENCES }; }
@@ -27,6 +30,7 @@ export async function updateAppPreferences(patch: Partial<AppPreferences>): Prom
   const merged = { ...await readAppPreferences(), ...patch };
   const next: AppPreferences = {
     mcpEnabled: merged.mcpEnabled,
+    closeToTray: merged.closeToTray,
     ...(merged.dismissedUpdateVersion ? { dismissedUpdateVersion: merged.dismissedUpdateVersion } : {})
   };
   await mkdir(app.getPath("userData"), { recursive: true });

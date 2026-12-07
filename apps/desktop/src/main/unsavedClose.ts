@@ -45,6 +45,8 @@ export function createUnsavedCloseGuard(host: {
     },
     /** The page may drop its unsaved edits only after the teacher agreed. */
     get approved() { return approved; },
+    /** A question is on screen, so the window is not going anywhere. */
+    get asking() { return pending !== null; },
     /** A new window starts clean. */
     reset() { ready = false; unsaved = false; approved = false; pending = null; }
   };

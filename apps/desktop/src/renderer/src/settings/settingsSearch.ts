@@ -48,6 +48,7 @@ export const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
   general("general-language", "语言", "界面显示的语言", ["language", "中文", "english", "英文", "简体"]),
   general("general-appearance", "外观模式", "浅色、深色或跟随系统", ["外观", "浅色", "深色", "暗色", "夜间", "跟随系统", "dark", "light", "mode"]),
   general("general-theme-color", "主题色", "界面的强调色", ["颜色", "主题", "配色", "color", "theme", ...THEME_COLOR_OPTIONS.flatMap(theme => [theme.light.name, theme.dark.name])]),
+  general("general-close-to-tray", "关闭窗口时收进托盘", "点关闭是隐藏窗口还是直接退出 ChalkLee", ["关闭", "关闭窗口", "退出", "托盘", "任务栏", "通知区域", "后台", "后台运行", "最小化", "close", "tray", "quit", "exit"]),
   general("general-chinese-font", "中文字体", "未单独设字体的文档默认使用的中文字体", ["字体", "中文", "正文", "宋体", "楷体", "仿宋", "黑体", "微软雅黑", "文档"]),
   general("general-latin-font", "英文字体", "文档里字母、数字与题号的字体", ["字体", "英文", "西文", "字母", "数字", "题号", "自动", "Times New Roman", "Computer Modern", "cmr", "LaTeX", "公式", "数学", "文档"]),
   ai("ai-services", "模型和服务", "已添加的 AI 大模型、文字识别和联网搜索，以及它们的 API Key", ["配置", "服务", "列表", "删除", "模型配置"]),

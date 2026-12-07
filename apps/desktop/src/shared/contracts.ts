@@ -336,6 +336,9 @@ export interface ChalkLeeDesktopApi {
   listAiModels(draft: AiServiceDraft): Promise<string[]>;
   getMcpSettings(): Promise<McpSettingsView>;
   setMcpEnabled(enabled: boolean): Promise<McpSettingsView>;
+  /** Whether closing the window hides it in the notification area rather than quitting. */
+  getCloseToTray(): Promise<boolean>;
+  setCloseToTray(enabled: boolean): Promise<boolean>;
   getAboutInfo(): Promise<AboutInfo>;
   getAppUpdateState(): Promise<AppUpdateState>;
   checkAppUpdate(): Promise<AppUpdateState>;
