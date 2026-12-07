@@ -18,6 +18,26 @@ const { importDocumentByRules, previewRuleConversion } = await import("./ruleImp
 let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
 
+describe("a line the teacher calls a heading", () => {
+  it("opens a section instead of staying text, without becoming a question", async () => {
+    root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-heading-")));
+    const text = "# 练习\n\n模块二 提高题\n\n1．第一题\n\nA. 甲\n\nB. 乙\n\n2．第二题\n\nA. 丙\n\nB. 丁\n";
+    const bytes = new TextEncoder().encode(text), sourcePath = path.join(root, "练习.md");
+    await writeFile(sourcePath, bytes);
+    const splitRules = compileMarkerRules({ version: 1, rules: [markerRuleFromExample("heading", "模块二 提高题")!] });
+    const signal = new AbortController().signal;
+    const input = await prepareStructuredImport({ sourcePath, sourceHash: createHash("sha256").update(bytes).digest("hex"), page: importAppearance().page, units: [], warnings: [], splitRules },
+      parseMarkdownDocument(bytes.buffer as ArrayBuffer, signal), signal, async () => null);
+    const result = await importDocumentByRules(root, input, signal, () => {});
+    const { document } = await readChalkLeeArchive(new Uint8Array(await readFile(result.file.path)));
+    const blocks = document.content.content as any[];
+    // The title, the marked heading, and the two questions as printed: the heading stayed a section.
+    expect(blocks.map(block => block.type)).toEqual(["heading", "heading", "question", "question"]);
+    expect((blocks[1].content?.map((node: any) => node.text ?? "").join("") || importText(blocks[1]))).toContain("模块二 提高题");
+    expect(blocks.slice(2).map(block => block.attrs.number)).toEqual([{ mode: "fixed", label: "1" }, { mode: "fixed", label: "2" }]);
+  });
+});
+
 describe("converting by rules", () => {
   it("turns the teacher's markers into questions and saves the document beside the original, without a model", async () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-rules-")));

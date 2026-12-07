@@ -2,7 +2,7 @@ import type { ChalkLeeDocument } from "@chalklee/format";
 import { importSectionLabel, normalizeImportNumber } from "../../shared/conversion/answerSource";
 import { assertImportDocument } from "../../shared/conversion/importDocument";
 import { importNumberedFirstOption, importOptionAnchors, importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
-import { compileOptionalSplitRules, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
+import { compileOptionalSplitRules, headingLevelAt, matchQuestionPrefix, opensUnnumberedQuestion, questionStartAt, withLetteredRuns, type CompiledSplitRules } from "../../shared/conversion/splitRules";
 import type { ImportFollowUp, ImportFollowUpItem, PreparedImport } from "../../shared/conversion/types";
 import { joinFollowUpReasons } from "../../shared/conversion/tasks";
 import { wordAnalysisLabel, wordAnswerLabel, wordBareLabel } from "../../shared/conversion/wordSource";
@@ -459,7 +459,14 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
   const candidates: Candidate[] = [];
   const rules = compileOptionalSplitRules(input.splitRules);
   const compiled = rules && withLetteredRuns(rules, entries.map(entry => entry.text));
-  const found = questionCandidates(entries, placed, compiled), numbers = new Set(found.map(candidate => candidate.number));
+  // A line the teacher marked as a heading opens a section: it is never read as a question, whatever number it prints.
+  const headingLevels = new Map<string, number>();
+  if (compiled) for (const entry of entries) {
+    const level = headingLevelAt(entry.text, compiled);
+    if (level) headingLevels.set(entry.ref, level);
+  }
+  const found = questionCandidates(entries, headingLevels.size ? new Set([...placed, ...headingLevels.keys()]) : placed, compiled),
+    numbers = new Set(found.map(candidate => candidate.number));
   // A number with nothing after it but a solution ("1." over "【参考答案】C" and "解析：……"), where a question so numbered
   // is printed before it, is that question's entry in a key, not the question again: it goes to the question as the
   // answers of a key do. The questions the model wrote count as printed before.
@@ -487,10 +494,14 @@ export function organizeRemainingReferences(input: PreparedImport, template: Cha
     key: `program_${candidate.number.replace(/[^\w-]/g, "")}_${candidate.at}`, order: candidate.at, unitIds: [...new Set(candidate.entries.map(entry => entry.unitId))],
     blocks: [keyed.has(candidate) ? keyEntry(candidate) : questionBlock(candidate)], continuesPrevious: false, warnings: []
   });
-  // "二、填空题" keeps working as a section in the outline and the question numbering.
-  const sections = entries.flatMap((entry, at): AutonomousFragment[] => placed.has(entry.ref) || entry.role !== "heading" || !importSectionLabel(entry.text) || entry.text.trim().length > 30 ? [] : [{
-    key: `program_section_${at}`, order: at, unitIds: [entry.unitId], blocks: [{ ref: entry.ref, as: "heading", level: 2 }], continuesPrevious: false, warnings: []
-  }]);
+  // "二、填空题" keeps working as a section in the outline and the question numbering; so does a line the teacher
+  // marked as a heading, whatever it prints and however long it is.
+  const sections = entries.flatMap((entry, at): AutonomousFragment[] => {
+    if (placed.has(entry.ref)) return [];
+    const marked = headingLevels.get(entry.ref);
+    if (!marked && (entry.role !== "heading" || !importSectionLabel(entry.text) || entry.text.trim().length > 30)) return [];
+    return [{ key: `program_section_${at}`, order: at, unitIds: [entry.unitId], blocks: [{ ref: entry.ref, as: "heading", level: marked ?? 2 }], continuesPrevious: false, warnings: [] }];
+  });
   const withFragments = (fragments: AutonomousFragment[]) => ({ ...base, fragments: [...base.fragments, ...sections, ...fragments] });
   // A question the compiler cannot take stays as text and does not hold back the others. Halving finds it in a few
   // compiles, and the time limit keeps a very long paper from holding up the app.

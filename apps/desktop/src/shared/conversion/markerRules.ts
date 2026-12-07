@@ -8,7 +8,7 @@
 import { chineseNumber } from "./answerSource";
 import type { SplitRules } from "./splitRules";
 
-export type MarkerKind = "question" | "answer" | "analysis" | "ignore";
+export type MarkerKind = "question" | "answer" | "analysis" | "heading" | "ignore";
 export type MarkerNumber = "none" | "arabic" | "chinese" | "letter";
 
 export interface MarkerRule {
@@ -19,6 +19,8 @@ export interface MarkerRule {
   number: MarkerNumber;
   /** Printed after the number. */
   suffix: string;
+  /** For a heading: the level (1–6) the line becomes; 2 when the marker does not say. */
+  level?: number;
 }
 
 export interface MarkerRuleSet {
@@ -26,8 +28,11 @@ export interface MarkerRuleSet {
   rules: MarkerRule[];
 }
 
-export const MARKER_KINDS: readonly MarkerKind[] = ["question", "answer", "analysis", "ignore"];
-export const MARKER_KIND_LABELS: Record<MarkerKind, string> = { question: "题目", answer: "答案", analysis: "解析", ignore: "不是题目" };
+export const MARKER_KINDS: readonly MarkerKind[] = ["question", "answer", "analysis", "heading", "ignore"];
+export const MARKER_KIND_LABELS: Record<MarkerKind, string> = { question: "题目", answer: "答案", analysis: "解析", heading: "标题", ignore: "不是题目" };
+
+/** The level a heading marker makes its line, when the marker itself does not say. */
+export const DEFAULT_HEADING_LEVEL = 2;
 
 const MAX_RULES = 32;
 const MAX_TEXT = 20;
@@ -58,7 +63,12 @@ export const markerExample = (rule: MarkerRule) => `${rule.prefix}${NUMBER_SAMPL
 /** The markers as the lists the source readers and the organizer match. */
 export function compileMarkerRules(set: MarkerRuleSet): SplitRules {
   const of = (kind: MarkerKind) => set.rules.filter(rule => rule.kind === kind).map(markerPattern);
-  return { version: 1, questionPrefixes: of("question"), answerMarkers: of("answer"), analysisMarkers: of("analysis"), nonQuestionPatterns: of("ignore") };
+  // A line a teacher marked as a heading is not a question however it is numbered: it opens a section instead.
+  const headings = set.rules.filter(rule => rule.kind === "heading").map(rule => ({ pattern: markerPattern(rule), level: rule.level ?? DEFAULT_HEADING_LEVEL }));
+  return {
+    version: 1, questionPrefixes: of("question"), answerMarkers: of("answer"), analysisMarkers: of("analysis"), nonQuestionPatterns: of("ignore"),
+    ...(headings.length ? { headings } : {})
+  };
 }
 
 const LETTER_MARKER = /^([A-Za-z])[ \t]*([.．、:：)）])/;
@@ -109,7 +119,8 @@ export function normalizeMarkerRules(raw: unknown): MarkerRuleSet {
     const number = typeof rule.number === "string" && rule.number in NUMBER_PATTERNS ? rule.number as MarkerNumber : undefined;
     const prefix = typeof rule.prefix === "string" ? rule.prefix.slice(0, MAX_TEXT) : "", suffix = typeof rule.suffix === "string" ? rule.suffix.slice(0, MAX_TEXT) : "";
     if (!kind || !number || (number === "none" && !prefix.trim())) continue;
-    rules.push({ id: typeof rule.id === "string" && rule.id ? rule.id.slice(0, 40) : `marker_${index + 1}`, kind, prefix, number, suffix });
+    const level = kind !== "heading" ? undefined : Math.min(6, Math.max(1, Math.round(Number(rule.level) || DEFAULT_HEADING_LEVEL)));
+    rules.push({ id: typeof rule.id === "string" && rule.id ? rule.id.slice(0, 40) : `marker_${index + 1}`, kind, prefix, number, suffix, ...(level ? { level } : {}) });
   }
   return { version: 1, rules };
 }

@@ -19,7 +19,15 @@ export interface SplitRules {
   analysisMarkers: string[];
   /** Lines that look numbered but are not questions, such as instructions. */
   nonQuestionPatterns: string[];
+  /**
+   * What opens a section heading, with the level to give it. "一、选择题" taken for a question is the commonest
+   * misreading of a paper, and no built-in check knows every way a school prints a heading.
+   */
+  headings?: SplitHeading[];
 }
+
+/** A heading marker: the source it matches, and the level (1–6) the line becomes. */
+export interface SplitHeading { pattern: string; level: number }
 
 const MAX_PATTERNS = 32;
 const MAX_PATTERN_LENGTH = 300;
@@ -36,16 +44,31 @@ export interface CompiledSplitRules {
   answerMarkers: RegExp[];
   analysisMarkers: RegExp[];
   nonQuestionPatterns: RegExp[];
+  headings?: { pattern: RegExp; level: number }[];
 }
 
 export function compileSplitRules(rules: SplitRules): CompiledSplitRules {
   const compile = (items: unknown) => (Array.isArray(items) ? items : []).slice(0, MAX_PATTERNS).map(compileOne).filter((item): item is RegExp => !!item);
+  const headings = (Array.isArray(rules.headings) ? rules.headings : []).slice(0, MAX_PATTERNS).flatMap(item => {
+    const pattern = compileOne(item?.pattern ?? ""), level = Number(item?.level);
+    return pattern && Number.isInteger(level) && level >= 1 && level <= 6 ? [{ pattern, level }] : [];
+  });
   return {
     questionPrefixes: compile(rules.questionPrefixes),
     answerMarkers: compile(rules.answerMarkers),
     analysisMarkers: compile(rules.analysisMarkers),
-    nonQuestionPatterns: compile(rules.nonQuestionPatterns)
+    nonQuestionPatterns: compile(rules.nonQuestionPatterns),
+    ...(headings.length ? { headings } : {})
   };
+}
+
+/** The heading level the teacher gave a line, when one of their markers opens it. */
+export function headingLevelAt(text: string, compiled: CompiledSplitRules): number | undefined {
+  for (const heading of compiled.headings ?? []) {
+    heading.pattern.lastIndex = 0;
+    if (heading.pattern.test(text)) return heading.level;
+  }
+  return undefined;
 }
 
 /** Compiled only when a conversion follows the teacher's rules; otherwise the built-in reading stays as it is. */

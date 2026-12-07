@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compileSplitRules, isConfiguredNonQuestion, matchQuestionPrefix, questionStartAt, type SplitRules } from "./splitRules";
+import { compileSplitRules, headingLevelAt, isConfiguredNonQuestion, matchQuestionPrefix, questionStartAt, type SplitRules } from "./splitRules";
 
 const rules = (value: Partial<SplitRules>): SplitRules => ({ version: 1, questionPrefixes: [], answerMarkers: [], analysisMarkers: [], nonQuestionPatterns: [], ...value });
 
@@ -27,6 +27,15 @@ describe("split rules", () => {
     for (const text of ["例1的方法同样适用", "例1中的结论", "例1和例2都用到了", "例1、例2都用到了", "习题1.2", "第1题中的结论", "【例1已知"]) expect(matchQuestionPrefix(text, compiled)).toBeUndefined();
     // The teacher's markers come first.
     expect(matchQuestionPrefix("例3．已知", compileSplitRules(rules({ questionPrefixes: ["^[ \\t]*例[ \\t]*(\\d{1,3})[ \\t]*[.．]"] })))).toEqual({ label: "例3．", number: "3" });
+  });
+
+  it("gives a line the heading level the teacher marked it with", () => {
+    const compiled = compileSplitRules(rules({ headings: [{ pattern: "^[ \\t]*([一二三四五六七八九十]{1,3})[ \\t]*、", level: 1 }, { pattern: "^[ \\t]*◆ 基础题", level: 3 }] }));
+    expect(headingLevelAt("一、选择题", compiled)).toBe(1);
+    expect(headingLevelAt("◆ 基础题", compiled)).toBe(3);
+    expect(headingLevelAt("1．下列正确的是", compiled)).toBeUndefined();
+    // A level that is not a heading, or a source that does not compile, is left out.
+    expect(headingLevelAt("一、选择题", compileSplitRules(rules({ headings: [{ pattern: "^一", level: 0 }, { pattern: "([", level: 2 }] })))).toBeUndefined();
   });
 
   it("leaves out a source that does not compile or is too long", () => {

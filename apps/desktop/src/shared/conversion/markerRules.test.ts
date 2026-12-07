@@ -43,6 +43,30 @@ describe("marker rules", () => {
     expect(markerRuleFromExample("question", markerFromLine("例3．")!)).toMatchObject({ prefix: "例", number: "arabic", suffix: "．" });
   });
 
+  it("turns a marker the teacher calls a heading into a section, never a question", () => {
+    const rules = compileMarkerRules(set(["heading", "一、"], ["heading", "模块二 提高题"], ["question", "例1．"]));
+    expect(rules.headings?.map(heading => heading.level)).toEqual([2, 2]);
+    // "一、" opens a Chinese-numbered line; the marker without a number matches the line as printed.
+    expect(compileSplitRules(rules).headings![0].pattern.test("一、选择题")).toBe(true);
+    expect(compileSplitRules(rules).headings![1].pattern.test("模块二  提高题")).toBe(true);
+    // A heading marker is not also a question marker.
+    const read = compileSplitRules(rules);
+    expect(read.questionPrefixes).toHaveLength(1);
+    expect(matchQuestionPrefix("例1．计算", read)).toMatchObject({ number: "1" });
+    expect(matchQuestionPrefix("一、选择题", read)).toBeUndefined();
+  });
+
+  it("keeps the level a heading marker was saved with, and gives one that says otherwise level 2", () => {
+    const saved = normalizeMarkerRules({ rules: [
+      { kind: "heading", prefix: "一", number: "chinese", suffix: "、", level: 1 },
+      { kind: "heading", prefix: "【专题】", number: "none", suffix: "", level: 9 },
+      { kind: "heading", prefix: "◆", number: "none", suffix: "" },
+      { kind: "question", prefix: "例", number: "arabic", suffix: "．", level: 4 }
+    ] });
+    expect(saved.rules.map(rule => rule.level)).toEqual([1, 6, 2, undefined]);
+    expect(compileMarkerRules(saved).headings?.map(heading => heading.level)).toEqual([1, 6, 2]);
+  });
+
   it("starts with no markers, and keeps only markers that make sense from a saved list", () => {
     expect(defaultMarkerRules().rules).toEqual([]);
     expect(normalizeMarkerRules(undefined)).toEqual(defaultMarkerRules());
