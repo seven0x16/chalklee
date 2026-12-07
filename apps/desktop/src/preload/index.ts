@@ -119,6 +119,7 @@ const api: ChalkLeeDesktopApi = {
   revealAppData: () => ipcRenderer.invoke("settings:reveal-data"),
   revealLogs: () => ipcRenderer.invoke("settings:reveal-logs"),
   openLicense: () => ipcRenderer.invoke("settings:open-license"),
+  openProjectHome: () => ipcRenderer.invoke("settings:open-project-home"),
   copyText: text => ipcRenderer.invoke("settings:copy-text", text),
   readText: () => ipcRenderer.invoke("settings:read-text"),
   listBoxStyles: () => ipcRenderer.invoke("box-styles:list"),

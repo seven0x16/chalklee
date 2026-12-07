@@ -347,6 +347,8 @@ export interface ChalkLeeDesktopApi {
   revealLogs(): Promise<void>;
   /** Opens the license text that ships with the app in the system's text viewer. */
   openLicense(): Promise<void>;
+  /** Opens the upstream project page (source repository) in the browser. */
+  openProjectHome(): Promise<void>;
   copyText(text: string): Promise<void>;
   readText(): Promise<string>;
   /** 我的样式: box styles saved from 盒子属性, shared by every workspace. */

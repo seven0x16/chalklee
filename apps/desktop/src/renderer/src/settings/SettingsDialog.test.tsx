@@ -78,6 +78,7 @@ const api = (deepSeek = false) => ({
   checkAppUpdate: vi.fn(async (): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "up-to-date" })),
   dismissAppUpdate: vi.fn(async (version: string): Promise<AppUpdateState> => ({ currentVersion: "0.1.0", status: "available", dismissedVersion: version })),
   openAppUpdateDownload: vi.fn(async () => undefined),
+  openProjectHome: vi.fn(async () => undefined),
   onAppUpdateState: vi.fn(() => () => undefined),
   getMcpSettings: vi.fn(async () => ({ enabled: true, running: true, url: "http://127.0.0.1:5274/mcp", launch: { command: "/app", args: ["/bridge.js"], env: { ELECTRON_RUN_AS_NODE: "1" } }, activeAgentConversions: 0, platform: "darwin" })),
   saveAiService: vi.fn(async (_draft: AiServiceDraft) => ({ ...services, savedId: "s1" })),
@@ -1060,6 +1061,9 @@ describe("settings window", () => {
     expect(chalkLee.openAppUpdateDownload).toHaveBeenLastCalledWith("installer");
     await click(button("打开发布页"));
     expect(chalkLee.openAppUpdateDownload).toHaveBeenLastCalledWith("release");
+
+    await click(button("项目地址"));
+    expect(chalkLee.openProjectHome).toHaveBeenCalledTimes(1);
 
     await click(button("暂不提醒"));
     await flush();
