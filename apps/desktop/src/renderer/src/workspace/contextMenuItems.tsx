@@ -2,7 +2,7 @@ import { Copy, Combine, FilePlus2, Plus, FolderOpen, FolderPlus, Link, RefreshCw
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceFileClipboard, WorkspaceSplitPart } from "../../../shared/contracts";
 import type { WorkspaceCreationKind } from "../../../shared/workspace/names";
 import { workspaceOriginalsOf } from "../../../shared/workspace/paths";
-import { canSkipConversion, isMarkdownKind } from "../../../shared/document/kinds";
+import { canSkipConversion, isMarkdownKind, isOpenableKind } from "../../../shared/document/kinds";
 import type { AppContextMenuItem } from "../ui/AppContextMenu";
 import { workspaceCreationDirectory } from "./creation";
 import { canPasteWorkspaceEntry } from "./mutations";
@@ -77,7 +77,7 @@ export function workspaceContextMenuItems({ root, node, canManage = true, naming
   const modifier = mac ? "⌘" : "Ctrl+";
   const editing = Boolean(naming || fileActions?.busy);
   const manager = window.chalkLee.platform === "darwin" ? "Finder" : window.chalkLee.platform === "win32" ? "文件资源管理器" : "文件管理器";
-  if (node.kind === "file") contextItems.push(
+  if (node.kind === "file" && isOpenableKind(node.extension)) contextItems.push(
     { value: "open", label: "打开", icon: <FileInput size={14} />, onSelect: () => onOpen(node) },
     { value: "open-new-tab", label: "在新标签页中打开", icon: <Plus size={14} />, onSelect: () => onOpen(node, true) }
   );

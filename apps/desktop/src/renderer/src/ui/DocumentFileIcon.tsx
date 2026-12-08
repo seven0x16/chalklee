@@ -4,7 +4,7 @@ import type { DocumentKind } from "../../../shared/contracts";
 
 const viewBox = "8 31 109 109";
 const fileIconClass = (kind: DocumentKind) => `document-file-icon ${documentKindFamily(kind)}-file-icon`;
-const spriteKinds: readonly DocumentKind[] = ["chalklee", "pdf", "doc", "docx", "tex", "markdown", "html"];
+const spriteKinds: readonly DocumentKind[] = ["chalklee", "pdf", "doc", "docx", "wsd", "tex", "markdown", "html"];
 
 /** File types share the C-shaped frame from ../assets/logo.svg. */
 export function DocumentFileIcon({ kind, size = 16 }: { kind: DocumentKind; size?: number }) {

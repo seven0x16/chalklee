@@ -121,6 +121,15 @@ describe("finding a ChalkLee's originals from the directory menu", () => {
   });
 });
 
+describe("files that are visible but not openable", () => {
+  it("offers no open actions for a WSD file", () => {
+    const onOpen = vi.fn();
+    const wsd: WorkspaceFileNode = { ...file("/w/讲义.wsd"), name: "讲义.wsd", extension: "wsd" };
+    const items = workspaceContextMenuItems({ root, node: wsd, onOpen });
+    expect(items.some(item => item.value === "open" || item.value === "open-new-tab")).toBe(false);
+  });
+});
+
 describe("originals offered after an import", () => {
   it("counts only what this import brought in that can still be converted", () => {
     const targets = importedConversionTargets(root, ["/w/高一", "/w/练习.chalklee"], []);

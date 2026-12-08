@@ -24,6 +24,7 @@ describe("workspace scanning", () => {
     await writeFile(path.join(root, "七年级", "期中", "数学.DOCX"), "docx");
     await writeFile(path.join(root, "七年级", "答案.pdf"), "pdf");
     await writeFile(path.join(root, "七年级", "讲义.chalklee"), "chalklee");
+    await writeFile(path.join(root, "七年级", "讲义.wsd"), "wsd");
     await writeFile(path.join(root, "七年级", "说明.txt"), "text");
     await writeFile(path.join(root, "~$数学.docx"), "temporary");
     await writeFile(path.join(root, ".hidden.pdf"), "hidden");
@@ -31,17 +32,28 @@ describe("workspace scanning", () => {
 
     const snapshot = await scanWorkspace(root);
 
-    expect(snapshot.fileCount).toBe(3);
+    expect(snapshot.fileCount).toBe(4);
     expect(snapshot.root.children.map((node) => node.name).sort()).toEqual(["七年级", "空目录"].sort());
     const grade = snapshot.root.children.find((node) => node.name === "七年级");
     expect(grade).toBeDefined();
     if (!grade) return;
     expect(grade.kind).toBe("directory");
     if (grade.kind !== "directory") return;
-    expect(grade.children.map((node) => node.name)).toEqual(["期中", "答案.pdf", "讲义.chalklee"]);
+    expect(grade.children.map((node) => node.name)).toEqual(["期中", "答案.pdf", "讲义.chalklee", "讲义.wsd"]);
     expect(grade.children[1]).toMatchObject({ kind: "file", extension: "pdf", status: "unparsed" });
     expect(grade.children[2]).toMatchObject({ kind: "file", extension: "chalklee", status: "editable" });
+    expect(grade.children[3]).toMatchObject({ kind: "file", extension: "wsd", status: "unparsed" });
     await expect(readWorkspaceDocument(root, path.join(root, "七年级", "说明.txt"))).rejects.toThrow("仅支持");
+  });
+
+  it("shows a WSD file in the tree without treating it as convertible", async () => {
+    const root = await createTemporaryRoot();
+    await writeFile(path.join(root, "讲义.wsd"), "wsd");
+
+    const snapshot = await scanWorkspace(root);
+
+    expect(snapshot.fileCount).toBe(1);
+    expect(snapshot.root.children).toMatchObject([{ kind: "file", name: "讲义.wsd", extension: "wsd", status: "unparsed" }]);
   });
 
   it("reads a wide workspace in the background and keeps the same sorted tree and metadata", async () => {

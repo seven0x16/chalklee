@@ -1,4 +1,4 @@
-import { DOCUMENT_KINDS } from "../../../shared/document/kinds";
+import { DOCUMENT_KINDS, isOpenableKind } from "../../../shared/document/kinds";
 import type { AssistantDocumentRef } from "../../../shared/agent/assistant";
 
 /** Workspace files dragged from the tree, e.g. onto ChalkLee AI; carries no text so editors ignore it. */
@@ -21,6 +21,6 @@ export function readWorkspaceFileDrag(transfer: DataTransfer): AssistantDocument
   try {
     const value = JSON.parse(transfer.getData(WORKSPACE_FILE_DRAG_TYPE)) as unknown;
     return (Array.isArray(value) ? value : [value]).filter((item: AssistantDocumentRef) =>
-      typeof item?.path === "string" && typeof item.name === "string" && DOCUMENT_KINDS.includes(item.kind));
+      typeof item?.path === "string" && typeof item.name === "string" && DOCUMENT_KINDS.includes(item.kind) && isOpenableKind(item.kind));
   } catch { return []; }
 }
