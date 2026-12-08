@@ -101,7 +101,8 @@ export function OcrForm({ view, config, provider: initialProvider, jobs, leaveGu
     {service.pricingUrl ? <a className="settings-inline-link" href={service.pricingUrl} target="_blank" rel="noreferrer">计费说明<ExternalLink size={12} aria-hidden="true" /></a> : null}</> : undefined;
   const testTitle = provider === "deepseek" ? "检查 Key 是否可用，不消耗额度"
     : provider === "baidu-paddleocr-vl" ? "检查 Key 和接口权限，不消耗识别额度"
-      : provider === "mineru-local" ? "识别一页测试图片" : "识别一页测试图片，可能消耗识别额度";
+      : provider === "mineru-local" ? "识别一页测试图片"
+        : provider === "doc2x" ? "检查 Key 与上传权限，不解析文档" : "识别一页测试图片，可能消耗识别额度";
   return <div className="settings-form settings-ocr-form">
     <SettingsBackLink label="ChalkLee AI" onClick={onBack} />
     <SettingsPageHeader title={config ? "修改文字识别配置" : "添加文字识别配置"} description="专用的 OCR 模型识别更快，题图裁得更准。" />

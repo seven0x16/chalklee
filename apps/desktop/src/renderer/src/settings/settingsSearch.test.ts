@@ -15,6 +15,8 @@ describe("settings search", () => {
     expect(titles("codex")[0]).toBe("在 Codex 中添加");
     expect(titles("TokenHub")).toEqual(["添加 AI 大模型配置"]);
     expect(titles("元宝")).toEqual(["添加或修改联网搜索配置"]);
+    expect(titles("SoMark")).toEqual(["添加或修改文字识别配置", "文字识别（OCR）"]);
+    expect(titles("Doc2X")).toEqual(["添加或修改文字识别配置", "文字识别（OCR）"]);
     expect(titles("mcp")).toContain("允许外部 AI 应用连接");
     expect(titles("MCP 开关")).toEqual(["允许外部 AI 应用连接"]);
     expect(titles("版本")[0]).toBe("版本");
