@@ -265,8 +265,14 @@ describe("settings window", () => {
     // DeepSeek OCR comes first while there is none; it needs only an API Key.
     expect(trigger("ocr-provider").textContent).toBe("DeepSeek OCR");
     expect(container.querySelector('[data-setting-id="ocr-secret-key"]')).toBeNull();
-    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "MinerU 本地部署"]);
+    expect(await menu("ocr-provider")).toEqual(["DeepSeek OCR", "百度智能云 PaddleOCR-VL", "智谱 GLM-OCR", "百炼 Qwen-OCR", "MinerU", "MinerU 本地部署", "SoMark"]);
+    // SoMark has its own API Key and a service address the recognizer adds /api/v1/parse/sync to.
+    await pick("SoMark");
+    expect(container.querySelector<HTMLInputElement>('[data-setting-id="ocr-base-url"] input')!.value).toBe("https://somark.cn");
+    expect(container.querySelector('[data-setting-id="ocr-api-key"]')?.textContent).toContain("获取 API Key");
+    expect(button("测试连接").title).toBe("识别一页测试图片，可能消耗识别额度");
     // A self-hosted MinerU needs its address; its key is only for a service that set one.
+    await click(trigger("ocr-provider"));
     await pick("MinerU 本地部署");
     const address = () => container.querySelector<HTMLInputElement>('[data-setting-id="ocr-base-url"] input')!;
     expect(address().value).toBe("http://127.0.0.1:8000");
