@@ -1,0 +1,56 @@
+.chalklee-cleanup {
+  display: flex; flex-direction: column; gap: 12px; width: min(620px, calc(100vw - 48px)); max-height: min(720px, calc(100vh - 48px));
+  box-sizing: border-box; padding: 18px 20px 16px; outline: 0;
+  color: var(--cm-ui-text); background: var(--cm-ui-surface); border: 0.5px solid var(--cm-ui-border); border-radius: 14px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / .22); font-size: var(--cm-font-size-body);
+}
+.chalklee-cleanup > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.chalklee-cleanup h2 { margin: 0; color: var(--cm-ui-heading); font-size: var(--cm-font-size-title); font-weight: 600; }
+.chalklee-cleanup-lead { margin: 4px 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-cleanup-close {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px;
+  color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 7px; cursor: pointer;
+}
+.chalklee-cleanup-close:hover { color: var(--cm-ui-text); background: var(--cm-ui-fill); }
+
+/* 一类一行：勾选框、名字、处数，下面是它清什么、一处长什么样。 */
+.chalklee-cleanup-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; overflow: auto; }
+.chalklee-cleanup-list > li {
+  display: flex; flex-direction: column; gap: 4px; padding: 9px 11px;
+  border-radius: 10px; box-shadow: inset 0 0 0 0.5px var(--cm-ui-border);
+}
+.chalklee-cleanup-list > li[data-zero] { opacity: .5; }
+.chalklee-cleanup-list > li[data-skipped] .chalklee-cleanup-sample { opacity: .45; }
+.chalklee-cleanup-list label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.chalklee-cleanup-list input { align-self: center; margin: 0; }
+.chalklee-cleanup-name { font-weight: 500; }
+.chalklee-cleanup-count { margin-left: auto; color: var(--cm-ui-heading); font-variant-numeric: tabular-nums; }
+.chalklee-cleanup-note { margin: 0 0 0 22px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.5; }
+
+/* 一处样例：前 → 后，空格画成 · 和 □，才看得出清掉了什么。 */
+.chalklee-cleanup-sample { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-left: 22px; font-size: var(--cm-font-size-small); }
+.chalklee-cleanup-sample code {
+  max-width: 15em; overflow: hidden; padding: 1px 5px; border-radius: 4px;
+  background: var(--cm-ui-fill); color: var(--cm-ui-text); text-overflow: ellipsis; white-space: pre;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: .95em;
+}
+.chalklee-cleanup-sample > span { color: var(--cm-ui-subtle); }
+.chalklee-cleanup-sample small { color: var(--cm-ui-muted); }
+.chalklee-cleanup-sample > button {
+  margin-left: auto; height: 22px; padding: 0 8px; color: var(--cm-theme-accent-ink);
+  background: transparent; border: 0; border-radius: 6px; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-cleanup-sample > button:hover { background: var(--cm-ui-fill); }
+
+.chalklee-cleanup-keep { margin: 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.55; }
+
+.chalklee-cleanup > footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.chalklee-cleanup-notice { margin-right: auto; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-cleanup > footer button {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px;
+  color: var(--cm-ui-text); background: var(--cm-ui-fill); border: 0.5px solid var(--cm-ui-border);
+  border-radius: 8px; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-cleanup > footer button:hover { background: var(--cm-ui-selected-bg); }
+.chalklee-cleanup > footer button.is-primary { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); border-color: transparent; }
+.chalklee-cleanup > footer button.is-primary:disabled { color: var(--cm-ui-subtle); background: var(--cm-ui-fill); cursor: default; }
