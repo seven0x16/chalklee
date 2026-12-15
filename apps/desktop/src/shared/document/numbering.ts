@@ -313,22 +313,25 @@ function fixedRunNumber(value: unknown): { before: string; number: number; after
   return { before: found[1], number: Number(found[2]), after: found[3] };
 }
 
-type PlacedNode = { type?: string; attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown } | null; content?: PlacedNode[] };
+type PlacedNode = { type?: string; attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown; category?: unknown } | null; content?: PlacedNode[] };
 
 /**
  * The number each question and group takes, by id, counted as the paper prints them (see chalkLeeQuestionCounter):
  * the automatic number it shows, or the place a fixed or hidden number stands in. A group that leaves its numbers
  * to its subquestions has none, nor does the question a numbered box names: `frames` has those (例1, 例2), and
- * `boxes` the numbered boxes themselves.
+ * `boxes` the numbered boxes themselves. `categories` gives the place of each question among the questions of its
+ * own category, as 例1 and 练习1 are counted.
  */
 export function chalkLeeQuestionNumbers(content: readonly unknown[], styles?: ChalkLeeFrameNumberSource) {
   const counter = chalkLeeQuestionCounter(styles), places = new Map<string, number>(), frames = new Map<string, ChalkLeeFrameNumber>();
-  const boxes = new Map<string, ChalkLeeFrameNumber>();
+  const boxes = new Map<string, ChalkLeeFrameNumber>(), categories = new Map<string, number>();
   const visit = (nodes: readonly PlacedNode[], next: (node: PlacedNode) => number | null, paper: boolean) => {
     for (const node of nodes) {
       if (node.type === "question" || node.type === "questionGroup") {
         const place = next(node);
         if (place !== null) places.set(String(node.attrs?.id ?? ""), place);
+        const category = counter.category(node);
+        if (category !== null) categories.set(String(node.attrs?.id ?? ""), category);
         const framed = paper ? counter.frame(node) : null;
         if (framed) frames.set(String(node.attrs?.id ?? ""), framed);
       }
@@ -344,7 +347,7 @@ export function chalkLeeQuestionNumbers(content: readonly unknown[], styles?: Ch
     }
   };
   visit(content as PlacedNode[], node => counter.next(node), true);
-  return { places, frames, boxes };
+  return { places, frames, boxes, categories };
 }
 
 /** The paper's number of each question and group, by id: see chalkLeeQuestionNumbers. */
