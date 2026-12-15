@@ -1,4 +1,5 @@
 import type { ChalkLeeDifficulty } from "./kinds";
+import type { ChalkLeeStyleTable } from "./styleTable";
 /** `chalklee/0.3` files store only the appearance items a document changed; `chalklee/0.2` files, still read, stored all. */
 export const CHALKLEE_SCHEMA_VERSION = "chalklee/0.3" as const;
 export const CHALKLEE_FORMAT_VERSION = "0.1" as const;
@@ -371,6 +372,12 @@ export type ChalkLeeQuestionGroupNode = {
 
 export type ChalkLeeQuestionAttrs = {
   id: ChalkLeeId;
+  /**
+   * What the question is for in the lesson — 例题 taught with, 练习 after it, 作业 to take home. A template's
+   * question cards set each of the three apart, and a new question follows the one before it until a heading says
+   * otherwise. Omitted, the question takes the template's own 题目 look.
+   */
+  category?: "example" | "practice" | "homework";
   /** How a question is answered, as converters and documents before ChalkLee 0.4 say it. ChalkLee turns it into `typeName` as it reads a file and never writes it. */
   kind?: string;
   number: ChalkLeeQuestionNumber;
@@ -473,6 +480,11 @@ export type ChalkLeeSubQuestionListNode = {
 export type ChalkLeeAppearance = {
   /** Document-owned CSS. Structured content remains the source for editing. */
   design?: ChalkLeeDesign;
+  /**
+   * The named paragraph styles every paragraph resolves to, and the list looks beside them. Absent: every paragraph
+   * follows the application's own look, as documents written before styles did.
+   */
+  styles?: ChalkLeeStyleTable;
   page: ChalkLeePageAppearance;
   body: ChalkLeeTextAppearance;
   defaults: {
