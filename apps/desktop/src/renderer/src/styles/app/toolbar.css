@@ -599,3 +599,39 @@
   background: var(--cm-ui-selected-bg);
   box-shadow: var(--cm-ui-selected-shadow);
 }
+
+/* 行距按键：改的是鼠标指着的那一类段落，所以旁边一直写着要改哪一类、现在是几倍。 */
+.chalklee-line-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.chalklee-line-steps-target {
+  max-width: 104px;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0 3px 0 4px;
+  color: var(--cm-ui-muted);
+  font-size: var(--cm-font-size-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chalklee-line-steps-target > span {
+  color: var(--cm-ui-muted);
+  font-size: calc(var(--cm-font-size-small) - 1px);
+  font-variant-numeric: tabular-nums;
+  opacity: .72;
+}
+
+/* 工具栏窄下来时先收起这一行小字，两个按键留着。 */
+@container (max-width: 900px) {
+  .chalklee-line-steps-target {
+    display: none;
+  }
+}
