@@ -7,7 +7,7 @@ import type { Decoration } from "@tiptap/pm/view";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { usePaperToolScale } from "../viewport";
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
-import { chalkLeeRedrawFields, chalkLeeRedrawIssues, type ChalkLeeImageRedraw } from "@chalklee/format";
+import { chalkLeeRedrawFields, chalkLeeRedrawIssues, chalkLeeStyleKeyFor, type ChalkLeeImageRedraw } from "@chalklee/format";
 import { ChalkLeeImageView } from "../ChalkLeeImageView";
 import { ChalkLeeGraphicView } from "../ChalkLeeGraphicView";
 import { enterAdjacentChalkLeeInlineMath, requestChalkLeeMathEdit, requestSelectedChalkLeeMathEdit } from "../mathEditing";
@@ -66,6 +66,7 @@ export const ChalkLeeParagraphNode = Node.create({
   addNodeView: () => editableBlockView,
   renderHTML: ({ node, HTMLAttributes }) => ["p", mergeAttributes(HTMLAttributes, {
     "data-node-id": HTMLAttributes.id,
+    "data-pstyle": chalkLeeStyleKeyFor(node),
     "data-chalklee-list": node.attrs.listType,
     "data-chalklee-list-start": node.attrs.listStart,
     style: paragraphStyle(node.attrs)
@@ -94,6 +95,7 @@ export const ChalkLeeHeadingNode = Node.create({
   // The words sit in their own span, so a heading look can draw a tag around just them, as with a line under the whole heading.
   renderHTML: ({ node, HTMLAttributes }) => [`h${node.attrs.level}`, mergeAttributes(HTMLAttributes, {
     "data-node-id": node.attrs.id,
+    "data-pstyle": chalkLeeStyleKeyFor(node),
     style: paragraphStyle(node.attrs)
   }), ["span", { class: "chalklee-heading-text" }, 0]]
 });
