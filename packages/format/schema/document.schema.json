@@ -546,6 +546,7 @@
       "required": ["id", "number"],
       "properties": {
         "id": { "$ref": "#/$defs/id" },
+        "category": { "description": "What the question is for in the lesson: 例题 taught with, 练习 after it, 作业 to take home. A template sets each of the three apart.", "enum": ["example", "practice", "homework"] },
         "kind": { "description": "Written by ChalkLee before 0.4. ChalkLee turns it into typeName when reading a file and never writes it.", "type": ["string", "null"] },
         "number": { "$ref": "#/$defs/questionNumber" },
         "sourceBlankId": { "$ref": "#/$defs/id" },
@@ -749,6 +750,95 @@
         "style": { "enum": ["none", "solid", "dashed", "dotted"] },
         "widthPt": { "$ref": "#/$defs/nonNegative" },
         "color": { "$ref": "#/$defs/color" }
+      }
+    },
+    "styleTable": {
+      "description": "Every paragraph style by the key of what it styles, plus the list looks beside them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "paragraphs"],
+      "properties": {
+        "version": { "const": 1 },
+        "paragraphs": {
+          "type": "object",
+          "maxProperties": 200,
+          "propertyNames": { "pattern": "^(h[1-6]|body|q\\.(stem|option|answer|analysis)|q\\.(example|practice|homework)(\\.(stem|option|answer|analysis))?|role\\.[A-Za-z0-9_-]{1,40})$" },
+          "additionalProperties": { "$ref": "#/$defs/paragraphStyle" }
+        },
+        "lists": {
+          "type": "object",
+          "maxProperties": 40,
+          "propertyNames": { "pattern": "^[A-Za-z0-9._-]{1,80}$" },
+          "additionalProperties": { "$ref": "#/$defs/listStyle" }
+        },
+        "categories": {
+          "description": "例题、练习、作业各自的编号写法：例1、练习1、作业1，各数各的。",
+          "type": "object",
+          "propertyNames": { "enum": ["example", "practice", "homework"] },
+          "additionalProperties": { "$ref": "#/$defs/categoryNumbering" }
+        }
+      }
+    },
+    "categoryNumbering": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string", "maxLength": 8 },
+        "numberStyle": { "enum": ["dot", "comma", "paren", "circle", "plain"] },
+        "color": { "$ref": "#/$defs/color" },
+        "labelColor": { "$ref": "#/$defs/color" },
+        "brackets": { "type": "boolean" }
+      }
+    },
+    "paragraphStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "look"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "basedOn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "look": { "$ref": "#/$defs/paragraphLook" }
+      }
+    },
+    "paragraphLook": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fontFamilies": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 80 } },
+        "fontSizePt": { "type": "number", "minimum": 5, "maximum": 72 },
+        "fontWeight": { "enum": ["normal", "bold"] },
+        "italic": { "type": "boolean" },
+        "underline": { "type": "boolean" },
+        "color": { "$ref": "#/$defs/color" },
+        "textAlign": { "$ref": "#/$defs/textAlign" },
+        "lineHeight": { "type": "number", "minimum": 0.8, "maximum": 4 },
+        "spaceBeforePt": { "$ref": "#/$defs/nonNegative" },
+        "spaceAfterPt": { "$ref": "#/$defs/nonNegative" },
+        "firstLineIndentPt": { "type": "number", "minimum": -144, "maximum": 144 },
+        "indentLeftPt": { "$ref": "#/$defs/nonNegative" },
+        "indentRightPt": { "$ref": "#/$defs/nonNegative" },
+        "background": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "border": { "$ref": "#/$defs/border" },
+        "borderRadiusPt": { "$ref": "#/$defs/nonNegative" },
+        "paddingPt": { "$ref": "#/$defs/spacing" },
+        "pageBreakBefore": { "type": "boolean" },
+        "keepWithNext": { "type": "boolean" },
+        "css": { "type": "string", "minLength": 1, "maxLength": 4000 }
+      }
+    },
+    "listStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "kind": { "enum": ["none", "bullet", "ordered"] },
+        "marker": { "type": "string", "minLength": 1, "maxLength": 4 },
+        "numberStyle": { "enum": ["dot", "comma", "paren", "circle", "plain"] },
+        "indentPt": { "$ref": "#/$defs/nonNegative" },
+        "hangPt": { "$ref": "#/$defs/nonNegative" }
       }
     },
     "paint": {
@@ -1010,6 +1100,7 @@
         },
         "page": { "$ref": "#/$defs/pageAppearance" },
         "body": { "$ref": "#/$defs/textAppearance" },
+        "styles": { "$ref": "#/$defs/styleTable" },
         "defaults": {
           "type": "object",
           "additionalProperties": false,

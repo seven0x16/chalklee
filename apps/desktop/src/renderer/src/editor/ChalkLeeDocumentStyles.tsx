@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { ChalkLeeBoxStyle, ChalkLeeDesign, ChalkLeeQuestionNumbering, ChalkLeeTextAppearance } from "@chalklee/format";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronRight, CircleCheck, Hash, Heading, Layers, LayoutTemplate, PencilLine, Pilcrow, Plus, SquareMenu, Trash2, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CircleCheck, Hash, Heading, Layers, LayoutTemplate, PencilLine, Pilcrow, Plus, SquareMenu, Trash2, Type, X, type LucideIcon } from "lucide-react";
 import { chalkLeeCurrentHeadingPreset } from "../../../shared/document/headingPresets";
 import { CHALKLEE_BOX_KEYWORD_LIMIT, CHALKLEE_BOX_KEYWORD_MAX_LENGTH, chalkLeeBoxMatchDescription, chalkLeeLabelKind } from "../../../shared/document/layouts";
 import { CHALKLEE_STANDARD_SAMPLE_BOXES } from "../../../shared/document/layoutSample";
@@ -14,6 +14,8 @@ import { chalkLeeBodyFontSizeLabel, chalkLeeShownBody, type ChalkLeeBodyPatch } 
 import { chalkLeeChineseFontLabel, chalkLeeDocumentChineseFont, chalkLeeDocumentLatinFont, chalkLeeLatinFontLabel } from "./latinFont";
 import { ChalkLeeHeadingStyles } from "./ChalkLeeHeadingStyles";
 import { ChalkLeeLayoutGallery, type ChalkLeeDocumentLooks } from "./ChalkLeeLayoutGallery";
+import { ChalkLeeParagraphStyles } from "./ChalkLeeParagraphStyles";
+import { chalkLeeOwnStyleCount } from "./paragraphStyleEdits";
 import { ChalkLeeQuestionNumberingStyles } from "./ChalkLeeQuestionNumbering";
 import { ChalkLeeSolutionStyles } from "./ChalkLeeSolutionStyles";
 import { useChalkLeeInspector } from "./inspectorContext";
@@ -21,7 +23,7 @@ import { arriveAtSubpage, InspectorSubpage } from "./InspectorSubpage";
 import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { parseTemplateBoxKeywords, suggestQuestionBox, TEMPLATE_BOX_NAME_LIMIT, validateTemplateBoxName } from "./templateBoxes";
 
-export type ChalkLeeDocumentStylePart = "layout" | "headings" | "body" | "numbers" | "solutions";
+export type ChalkLeeDocumentStylePart = "layout" | "paragraphs" | "headings" | "body" | "numbers" | "solutions";
 
 export interface ChalkLeeTemplateBoxItem {
   id: string;
@@ -94,6 +96,8 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
         <Plus size={13} strokeWidth={2.2} aria-hidden="true" /><span>新建模板</span>
       </button> } : {}),
       choices: () => <ChalkLeeLayoutGallery looks={looks} /> } } : {}),
+    paragraphs: { name: "段落样式", Icon: Type, current: chalkLeeOwnStyleCount(layout) ? `${chalkLeeOwnStyleCount(layout)} 种自设` : null,
+      choices: () => <ChalkLeeParagraphStyles editor={editor} body={documentBody} css={design?.css} hasQuestions={hasQuestions} /> },
     headings: { name: "标题", Icon: Heading, current: chalkLeeCurrentHeadingPreset(design?.css)?.name,
       choices: () => withAsk("标题", <ChalkLeeHeadingStyles editor={editor} design={design} layout={layout} body={body} onPreview={onHeadingPreview} onNotice={onNotice} />) },
     body: { name: "正文", Icon: Pilcrow, current: bodySummary,
@@ -155,6 +159,7 @@ export function ChalkLeeDocumentStyles({ editor, design, layout, body, documentB
       <header>样式</header>
       <div className="chalklee-property-card">
         {parts.layout ? row("layout") : null}
+        {row("paragraphs")}
         {row("headings")}
         {row("body")}
         {parts.numbers ? row("numbers") : null}
