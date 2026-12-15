@@ -580,3 +580,16 @@
 }
 /* The knowledge page: where its knowledge points come from while it has none of its own. */
 .chalklee-knowledge-tags-note { margin: -4px 0 0; padding: 0 0 8px 24px; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+
+/* 段落样式: the paragraph types listed once, the chosen one marked as elsewhere in the pane. */
+.chalklee-property-card > .chalklee-style-row[aria-pressed="true"] { color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
+.chalklee-property-card > .chalklee-style-row[aria-pressed="true"] > small { color: inherit; opacity: .75; }
+.chalklee-property-row > .chalklee-style-color { flex: none; width: 34px; height: 22px; padding: 0; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); cursor: pointer; }
+.chalklee-property-row > .chalklee-style-color::-webkit-color-swatch-wrapper { padding: 2px; }
+.chalklee-property-row > .chalklee-style-color::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.chalklee-property-row > .chalklee-style-clear { flex: none; height: 22px; padding: 0 6px; border: .5px solid transparent; border-radius: 6px; background: transparent; color: var(--cm-ui-muted); font: inherit; font-size: var(--cm-font-size-small); cursor: pointer; }
+.chalklee-property-row > .chalklee-style-clear:hover { background: var(--cm-theme-hover-bg); color: var(--cm-ui-heading); }
+.chalklee-property-row > .chalklee-style-number { flex: none; width: 84px; }
+.chalklee-property-row > .chalklee-style-text { flex: none; width: 84px; height: 22px; padding: 0 6px; border: .5px solid var(--cm-ui-border); border-radius: 6px; background: var(--cm-ui-surface); color: inherit; font: inherit; font-size: var(--cm-font-size-small); }
+.chalklee-style-panel { display: flex; flex-direction: column; gap: 10px; }
+.chalklee-style-note { margin: 8px 10px 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.5; }
