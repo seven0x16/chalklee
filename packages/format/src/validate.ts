@@ -11,6 +11,7 @@ import type {
 import { chalkLeePageDecorationIssues } from "./decorations";
 import { chalkLeeCoverIssues } from "./cover";
 import { chalkLeeGraphicIssues, chalkLeeRedrawIssues } from "./graphic";
+import { chalkLeeStyleTableIssues } from "./styleTable";
 
 export type ChalkLeeValidationIssue = {
   code: string;
@@ -274,6 +275,9 @@ export function validateChalkLeeSemantics(document: ChalkLeeDocument, manifest?:
   }
   for (const message of chalkLeePageDecorationIssues(document.appearance.pageDecorations)) {
     issues.push({ code: "page-decoration", path: "appearance.pageDecorations", message });
+  }
+  for (const message of chalkLeeStyleTableIssues(document.appearance.styles)) {
+    issues.push({ code: "style-table", path: "appearance.styles", message });
   }
 
   if (document.appearance.page.background.type === "image") {
