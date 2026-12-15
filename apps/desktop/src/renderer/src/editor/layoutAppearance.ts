@@ -1,4 +1,4 @@
-import type { ChalkLeeBoxStyle, ChalkLeeCover, ChalkLeeDocument, ChalkLeeHeaderFooter, ChalkLeeHeadingNumbering, ChalkLeePageDecoration, ChalkLeeQuestionNumbering, ChalkLeeTableOfContents } from "@chalklee/format";
+import { chalkLeeStyleTableIsEmpty, type ChalkLeeBoxStyle, type ChalkLeeCover, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeStyleTable, type ChalkLeeTableOfContents } from "@chalklee/format";
 import { chalkLeeFrameAppearance } from "./questionAppearance";
 import { CHALKLEE_DEFAULT_BOX_STYLE } from "../../../shared/document/layouts";
 
@@ -10,6 +10,8 @@ export { CHALKLEE_DEFAULT_BOX_STYLE };
  */
 export type ChalkLeeEditorLayout = {
   boxStyles: Record<string, ChalkLeeBoxStyle>;
+  /** The named paragraph styles every paragraph resolves to, and the list looks beside them. */
+  styles?: ChalkLeeStyleTable;
   boxStyleRef?: string;
   headerFooter?: ChalkLeeHeaderFooter;
   headingNumbering?: ChalkLeeHeadingNumbering;
@@ -31,6 +33,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
   const { appearance } = document;
   return {
     boxStyles: structuredClone(appearance.boxStyles ?? {}),
+    ...(appearance.styles && !chalkLeeStyleTableIsEmpty(appearance.styles) ? { styles: structuredClone(appearance.styles) } : {}),
     ...(appearance.defaults.boxStyleRef ? { boxStyleRef: appearance.defaults.boxStyleRef } : {}),
     ...(appearance.headerFooter ? { headerFooter: structuredClone(appearance.headerFooter) } : {}),
     ...(appearance.headingNumbering ? { headingNumbering: { ...appearance.headingNumbering } } : {}),
@@ -47,7 +50,7 @@ export function chalkLeeEditorLayout(document: ChalkLeeDocument): ChalkLeeEditor
 /** Write the editor's layout back into the document as the file stores it. */
 export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: ChalkLeeEditorLayout | null | undefined): ChalkLeeDocument {
   if (!layout) return document;
-  const { boxStyles: _boxStyles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, showDifficulty: _showDifficulty, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
+  const { boxStyles: _boxStyles, styles: _styles, headerFooter: _headerFooter, headingNumbering: _headingNumbering, questionNumbering: _questionNumbering, cover: _cover, tableOfContents: _tableOfContents, pageDecorations: _pageDecorations, hideCitations: _hideCitations, showDifficulty: _showDifficulty, answerSpaceStyle: _answerSpaceStyle, ...appearance } = document.appearance;
   const { boxStyleRef: _boxStyleRef, ...defaults } = document.appearance.defaults;
   return {
     ...document,
@@ -55,6 +58,7 @@ export function withChalkLeeEditorLayout(document: ChalkLeeDocument, layout: Cha
       ...appearance,
       defaults: { ...defaults, ...(layout.boxStyleRef && layout.boxStyles[layout.boxStyleRef] ? { boxStyleRef: layout.boxStyleRef } : {}) },
       ...(Object.keys(layout.boxStyles).length ? { boxStyles: layout.boxStyles } : {}),
+      ...(layout.styles && !chalkLeeStyleTableIsEmpty(layout.styles) ? { styles: layout.styles } : {}),
       ...(layout.headerFooter ? { headerFooter: layout.headerFooter } : {}),
       ...(layout.headingNumbering ? { headingNumbering: layout.headingNumbering } : {}),
       ...(layout.questionNumbering && Object.keys(layout.questionNumbering).length ? { questionNumbering: layout.questionNumbering } : {}),
