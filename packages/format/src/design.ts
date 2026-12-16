@@ -5,6 +5,13 @@ import { chalkLeeCssVariables, chalkLeeDeclarationWithLatin, chalkLeeFaceVariabl
 
 export const CHALKLEE_DESIGN_MAX_LENGTH = 100_000;
 const rootProperties = /^(color|font(-family|-size|-style|-weight)?|line-height|letter-spacing|word-spacing|text-align|text-rendering)$/;
+/**
+ * The variables a paper may set: `--design-` ones of its own, and — for the application's own style sheet, which the
+ * paper never writes — the `--chalklee-` ones it reads back, such as the prefix and colour a question category numbers
+ * itself with. A teacher's own CSS may read those variables; only the style sheet may set them.
+ */
+const designVariables = /^--design-/;
+const paperVariables = /^--(?:design-|chalklee-)/;
 const forbiddenProperties = /^(behavior|-moz-binding|zoom|animation.*|transition.*|page|size)$/;
 const paintOnlyProperties = /^(color|background-color|border(?:-(?:top|right|bottom|left|block(?:-start|-end)?|inline(?:-start|-end)?))?-color|outline-color|text-decoration-color|text-emphasis-color|-webkit-text-fill-color|-webkit-text-stroke-color)$/i;
 const localLayoutProperties = /^(font(?:-family|-size|-style|-weight|-stretch|-kerning|-feature-settings|-variation-settings)?|line-height|letter-spacing|word-spacing|text-align|text-indent|text-rendering|(?:padding|margin)(?:-top|-right|-bottom|-left|-block(?:-start|-end)?|-inline(?:-start|-end)?)?|border(?:-top|-right|-bottom|-left|-block(?:-start|-end)?|-inline(?:-start|-end)?)?(?:-width|-style)?|border-radius)$/i;
@@ -27,12 +34,33 @@ export function compileChalkLeeDesign(css: string, scopeId: string, { keepContro
   return compileDesign(css, scopeId, false, keepControls).css;
 }
 
-/** Compile the scoped sheet and identify styles an isolated question can measure. */
-export function compileChalkLeeDesignStyles(css: string, scopeId: string): { css: string; affectsLayout: boolean; measurementCss: string | null } {
-  return compileDesign(css, scopeId, true);
+/**
+ * Compile the scoped sheet and identify styles an isolated question can measure. `ownSheet` is the application's own
+ * style sheet rather than a document's CSS: it is the only writer of the `--chalklee-` variables the paper reads back.
+ */
+export function compileChalkLeeDesignStyles(css: string, scopeId: string, { ownSheet = false }: { ownSheet?: boolean } = {}): ChalkLeeDesignSheet {
+  return compileDesign(css, scopeId, true, true, ownSheet);
 }
 
-function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean, keepControls = true) {
+/** A compiled sheet: the CSS the paper reads, and what measuring it in isolation would need. */
+export type ChalkLeeDesignSheet = { css: string; affectsLayout: boolean; measurementCss: string | null };
+
+/** The document's CSS and the style sheet as one paper reads them, in the order they were given. */
+export function mergeChalkLeeDesignStyles(...sheets: ReadonlyArray<ChalkLeeDesignSheet | null | undefined>): ChalkLeeDesignSheet | null {
+  const present = sheets.filter((sheet): sheet is ChalkLeeDesignSheet => Boolean(sheet));
+  if (!present.length) return null;
+  const affectsLayout = present.some(sheet => sheet.affectsLayout);
+  return {
+    css: present.map(sheet => sheet.css).join("\n"),
+    affectsLayout,
+    // A sheet whose rules cannot be replayed on their own leaves the whole measurement to the live page.
+    measurementCss: !affectsLayout ? "" : present.some(sheet => sheet.measurementCss === null)
+      ? null
+      : present.map(sheet => sheet.measurementCss ?? "").join("\n")
+  };
+}
+
+function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean, keepControls = true, ownSheet = false) {
   if (typeof css !== "string" || css.length > CHALKLEE_DESIGN_MAX_LENGTH) throw new Error("文档 CSS 不能超过 100000 字符。");
   if (!/^[a-zA-Z0-9_-]+$/.test(scopeId)) throw new Error("无效的文档样式作用域。");
   // Escaped tokens can conceal URL functions or reserved internal variables.
@@ -79,7 +107,7 @@ function compileDesign(css: string, scopeId: string, prepareMeasurement: boolean
     rule.each(node => {
       if (node.type !== "decl" && node.type !== "comment") throw new Error("文档 CSS 不支持嵌套规则。");
       if (node.type === "decl") {
-        const usesAnchor = checkDeclaration(node, { isRoot, decorationOnly, subject: "文档 CSS " });
+        const usesAnchor = checkDeclaration(node, { isRoot, decorationOnly, subject: "文档 CSS ", ownSheet });
         faces.push([node, chalkLeeFaceVariableDeclarations(node.prop, node.value, variables, node.important)]);
         node.value = chalkLeeDeclarationWithLatin(node.prop, node.value, variables);
         if (prepareMeasurement && !paintOnlyProperties.test(node.prop)) {
@@ -135,15 +163,16 @@ function isLocalLayoutSelector(selector: selectorParser.Selector): boolean {
 export function validateChalkLeeDesign(css: string): void { compileChalkLeeDesign(css, "validation"); }
 
 /** One declaration of document or box style CSS: what may be set, and pictures only from the CSS itself. */
-function checkDeclaration(node: Declaration, { isRoot, decorationOnly, subject }: { isRoot: boolean; decorationOnly: boolean; subject: string }) {
+function checkDeclaration(node: Declaration, { isRoot, decorationOnly, subject, ownSheet = false }: { isRoot: boolean; decorationOnly: boolean; subject: string; ownSheet?: boolean }) {
   const property = node.prop.toLowerCase();
-  if (property.startsWith("--") && !property.startsWith("--design-")) throw new Error("自定义变量请使用 --design- 前缀，保留应用和分页变量。");
+  const variables = ownSheet ? paperVariables : designVariables;
+  if (property.startsWith("--") && !variables.test(property)) throw new Error("自定义变量请使用 --design- 前缀，保留应用和分页变量。");
   if (forbiddenProperties.test(property)) throw new Error(`${subject}不支持 ${property}；纸张尺寸、页边距和分栏请使用 page 参数，不使用动画。`);
   if (decorationProperties.test(property) && (!decorationOnly || isRoot)) throw new Error(`${property} 只能用于 ::before、::after 或 ::marker 装饰。`);
   if (property === "position" && !/^(static|relative|absolute)(\s*!important)?$/i.test(node.value.trim())) throw new Error("position 只能是 static、relative 或 absolute，装饰留在卷面内。");
   if (property === "z-index" && !/^(auto|-[0-5]|[0-3])(\s*!important)?$/i.test(node.value.trim())) throw new Error("z-index 只能是 auto 或 -5 到 3 的整数，避免盖住编辑控件。");
   if (/^overflow(-[xy])?$/.test(property) && !/^(visible|hidden|clip)(\s*!important)?$/i.test(node.value.trim())) throw new Error(`${property} 只能是 visible、hidden 或 clip。`);
-  if (isRoot && !property.startsWith("--design-") && !rootProperties.test(property)) throw new Error(":root 只用于字体、颜色和 --design- 变量；边框、底色和间距请作用于正文元素。");
+  if (isRoot && !variables.test(property) && !rootProperties.test(property)) throw new Error(":root 只用于字体、颜色和 --design- 变量；边框、底色和间距请作用于正文元素。");
   let usesAnchor = false;
   valueParser(node.value).walk(value => {
     if (value.type !== "function") return;

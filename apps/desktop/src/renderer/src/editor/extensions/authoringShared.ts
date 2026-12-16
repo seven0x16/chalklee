@@ -16,8 +16,8 @@ export interface ChalkLeeOptionAuthoringStorage {
 
 export const CHALKLEE_FREE_AUTHORING_STATUS_EVENT = "chalklee-free-authoring-status";
 export type ChalkLeeFreeAuthoringStatusDetail = {
-  state: "question-created" | "list-created" | "number-restored" | "choice-created" | "next-question-created" | "answer-created" | "analysis-entered" | "answer-preserved" | "analysis-preserved" | "question-unwrapped" | "question-deleted" | "options-added" | "answer-space-added" | "answer-space-styled" | "part-deleted" | "questions-merged" | "group-split" | "question-unmarked";
-  /** The part a button removed, such as "选项 B" or "答案". */
+  state: "question-created" | "list-created" | "number-restored" | "choice-created" | "next-question-created" | "answer-created" | "analysis-entered" | "answer-preserved" | "analysis-preserved" | "question-unwrapped" | "question-deleted" | "options-added" | "answer-space-added" | "answer-space-styled" | "part-deleted" | "questions-merged" | "group-split" | "question-unmarked" | "question-category-set";
+  /** The part a button removed, or the 题类 a key set, such as "选项 B"、"答案" or "练习". */
   part?: string;
 };
 

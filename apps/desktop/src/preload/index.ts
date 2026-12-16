@@ -72,6 +72,7 @@ const api: ChalkLeeDesktopApi = {
   fetchRemoteImage: url => ipcRenderer.invoke("remote-image:fetch", url),
   getConversionRules: () => ipcRenderer.invoke("conversion:rules"),
   saveConversionRules: rules => ipcRenderer.invoke("conversion:save-rules", rules),
+  classifyBlocks: request => ipcRenderer.invoke("ai:classify-blocks", request),
   previewRuleConversion: (sourcePath, rules, joined) => ipcRenderer.invoke("conversion:rule-preview", sourcePath, rules, joined),
   endRuleConversionPreview: () => ipcRenderer.invoke("conversion:rule-preview-end"),
   onRuleConversionPreviewProgress: listener => {
