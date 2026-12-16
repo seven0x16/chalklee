@@ -240,6 +240,7 @@
 }
 
 .chalklee-editor-toolbar :is(.chalklee-font-settings-popover, .chalklee-toolbar-split-popover, .chalklee-add-popover, .chalklee-save-popover) > button:not(:first-child) { margin-top: 2px; }
+.chalklee-editor-toolbar .chalklee-font-settings-popover > button:disabled { opacity: .4; cursor: default; }
 
 .chalklee-save-popover {
   min-width: 156px;

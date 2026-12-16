@@ -2,7 +2,7 @@ import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, ListPlus, Plus, FileT
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
-import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_QUESTION_CATEGORIES, chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
@@ -17,7 +17,7 @@ import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspect
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { basketItemKey, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
 import { joinBasketGroupParts } from "../questionBank/basketGroupParts";
-import { QuestionPickContext, addPicked, knowledgePickKey, pickItemKey, pickKey, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
+import { QuestionPickContext, addPicked, invertPicked, knowledgePickKey, pickItemKey, pickKey, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
 import type { QuestionBasketInsertTarget } from "../questionBank/QuestionBasketPanel";
@@ -84,7 +84,9 @@ import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionNoticeDismissed, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
-import type { ChalkLeeLayout } from "../../../shared/document/layouts";
+import { createChalkLeeDocumentFromLayout } from "../../../shared/document/newDocument";
+import { ChalkLeeNewDocumentDialog } from "../workspace/ChalkLeeNewDocumentDialog";
+import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
 import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName, type ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
@@ -101,6 +103,7 @@ import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, 
 import type { ThemeColor, ThemeMode } from "../theme/themes";
 import type { FigureActivity } from "../editor/figureRedraws";
 import { onFigureBackground } from "../editor/figureBackground";
+import { askChalkLeeSaveAsTemplate } from "../editor/templateCommands";
 import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, BLANK_TAB_ID, createTab, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
 import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded } from "./session";
 import { readWorkspaceListing } from "../../../shared/workspaceListing";
@@ -678,6 +681,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   const pickedKeys = useMemo(() => new Set(questionPicks.map(pickItemKey)), [questionPicks]);
   const pickedKnowledgeHashes = useMemo(() => new Set(questionPicks.flatMap(item => item.kind === "knowledge" && "wordsHash" in item && item.wordsHash ? [item.wordsHash] : [])), [questionPicks]);
   const pickedKnowledgeCount = useMemo(() => questionPicks.filter(item => item.kind === "knowledge").length, [questionPicks]);
+  const pickedQuestionCount = questionPicks.length - pickedKnowledgeCount;
   const pickedDocumentCount = useMemo(() => new Set(questionPicks.map(item => item.path)).size, [questionPicks]);
   // Esc with nothing in particular focused (after the bar's own button went away, say) clears the ticks too; the
   // paper, the cards and the bar handle Esc where they hold the focus.
@@ -1560,6 +1564,25 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     await mutateTreeEntry(clipboard.path, clipboard.operation === "copy", () => window.chalkLee.pasteWorkspaceEntry(directoryPath));
   }
 
+  // 新建 ChalkLee 先挑模板：老师自己有模板才问这一步，挑到的整套样子就是新文档的开场（带内容的连骨架一起）。
+  const [newDocumentPick, setNewDocumentPick] = useState<{ name: string; layouts: ChalkLeeLayout[] } | null>(null);
+  const newDocumentPickRef = useRef<((chosen: ChalkLeeLayout | null | "cancel") => void) | null>(null);
+  /** `null` 是不用模板的标准外观，“cancel” 是老师不改主意、也不建这份文件。 */
+  async function chooseNewDocumentTemplate(name: string): Promise<ChalkLeeLayout | null | "cancel"> {
+    // `listLayouts` holds only the templates the teacher saved; the ones the app ships are offered beside them.
+    let saved: ChalkLeeLayout[];
+    try { saved = await window.chalkLee.listLayouts(); } catch { saved = []; }
+    const layouts = [...CHALKLEE_BUILTIN_LAYOUTS, ...saved];
+    if (!layouts.length) return null;
+    return new Promise(resolve => { newDocumentPickRef.current = resolve; setNewDocumentPick({ name, layouts }); });
+  }
+  function settleNewDocumentPick(chosen: ChalkLeeLayout | null | "cancel") {
+    setNewDocumentPick(null);
+    const resolve = newDocumentPickRef.current;
+    newDocumentPickRef.current = null;
+    resolve?.(chosen);
+  }
+
   async function createTreeEntry(name: string) {
     if (!workspace || !treeCreation || creatingEntryRef.current) return;
     const creation = treeCreation;
@@ -1569,7 +1592,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       let entry: WorkspaceNode;
       if (creation.kind === "chalklee") {
-        const document = createEmptyChalkLeeDocument(name.replace(/\.chalklee$/i, ""));
+        const template = await chooseNewDocumentTemplate(name);
+        if (template === "cancel") return;
+        const title = name.replace(/\.chalklee$/i, "");
+        const document = template ? createChalkLeeDocumentFromLayout(template, title) : createEmptyChalkLeeDocument(title);
         const bytes = await createChalkLeeArchive(document);
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         entry = await window.chalkLee.createChalkLee(creation.directoryPath, name, buffer);
@@ -3638,7 +3664,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         const release = await prepareWorkspaceEditors(path, true);
         release();
         return (await window.chalkLee.readDocument(path)).data;
-      }
+      },
+      // The document's look lives in its editor: open it there and ask, rather than reading the file here.
+      onSaveAsTemplate: file => { openFile(file); askChalkLeeSaveAsTemplate(file.path); }
     },
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onCreate: startTreeCreation,
@@ -3913,6 +3941,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const rest = paperPickable.filter(question => !pickedKeys.has(pickKey(activeTab!.file.path, question.id)));
       return rest.length ? { count: rest.length, title: `选择本文档的全部 ${paperPickable.length} 题` } : null;
     })();
+  // 反选: the questions listed in the library, or the open paper's, trade places with the ticks.
+  const invertible = libraryPlace ? libraryItems?.length ?? 0 : paperPickable.length;
   const pickInsertInto = questionInsertTarget.title && activeTab
     && (!pickedKnowledgeCount || Boolean(viewerController?.insertBasket))
     && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
@@ -3966,15 +3996,73 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (await questionRemovals.set(picks, !pickRestores)) setQuestionPicks([]);
     } finally { setPickBusy(false); }
   }
+  /** 反选 in the library works per card: the copies of a question tick and untick together, as its tick box does. */
+  function invertPicks() {
+    if (libraryPlace) {
+      const items = libraryItems ?? [];
+      setQuestionPicks(current => {
+        const ticked = new Set(current.map(pick => pickKey(pick.path, pick.questionId)));
+        const listed = new Set(items.flatMap(libraryCopyKeys));
+        const kept = current.filter(pick => !listed.has(pickKey(pick.path, pick.questionId)));
+        return [...kept, ...items.filter(item => !libraryCopyKeys(item).some(key => ticked.has(key))).map(libraryPick)];
+      });
+      return;
+    }
+    if (!activeTab) return;
+    const path = activeTab.file.path, document = withoutDocumentExtension(activeTab.file.name);
+    const candidates: PickedQuestion[] = paperPickable.map(question => ({ path, questionId: question.id, label: question.label, document }));
+    setQuestionPicks(current => invertPicked(current, candidates));
+  }
+  /** 题类 for every ticked question at once: one batch write, so the library saves and refreshes once when it is done. */
+  async function setPickedCategory(category: ChalkLeeQuestionCategory | null) {
+    const picks = questionPicks.filter((item): item is PickedQuestion => item.kind !== "knowledge");
+    if (!picks.length || pickBusy) return;
+    setPickBusy(true);
+    try {
+      const result = await window.chalkLee.updateQuestionsAttributes(picks.map(pick => ({ path: pick.path, questionId: pick.questionId, attrs: { category } })));
+      const labelOf = new Map(picks.map(pick => [pickKey(pick.path, pick.questionId), pick.label || pick.questionId]));
+      const failed = result.failed.map(item => labelOf.get(pickKey(item.path, item.questionId)) ?? item.questionId);
+      const name = category ? CHALKLEE_QUESTION_CATEGORIES.find(item => item.id === category)?.name : null;
+      const done = picks.length - failed.length;
+      const text = failed.length
+        ? `已给 ${done} 题设题类，${failed.length} 题未能设置：${failed.slice(0, 3).join("、")}${failed.length > 3 ? "…" : ""}`
+        : name ? `已把 ${done} 题设为${name}` : `已取消 ${done} 题的题类`;
+      const undoId = result.undoId;
+      if (undoId && libraryPlaceRef.current) {
+        setLibraryNotice(current => ({
+          id: (current?.id ?? 0) + 1,
+          text,
+          undo: () => {
+            setLibraryNotice(prev => ({ id: (prev?.id ?? 0) + 1, text: "正在撤销…" }));
+            window.chalkLee.undoQuestionAttributes(undoId)
+              .then(result => setLibraryNotice(prev => ({
+                id: (prev?.id ?? 0) + 1,
+                text: result.kept.length ? `未能全部撤销：${result.kept.slice(0, 3).join("、")}又改过` : "已撤销这次题类修改",
+                error: Boolean(result.kept.length)
+              })))
+              .catch(reason => setLibraryNotice(prev => ({ id: (prev?.id ?? 0) + 1, text: `未能撤销：${errorMessage(reason)}`, error: true })));
+          }
+        }));
+      } else {
+        notify(text, failed.length > 0);
+      }
+    } catch (error) {
+      notify(`未能设置题类：${errorMessage(error)}`, true);
+    } finally { setPickBusy(false); }
+  }
   const pickBar = picksShown ? (
     <QuestionPickBar
       count={questionPicks.length}
       knowledgeCount={pickedKnowledgeCount}
       documents={pickedDocumentCount}
       pickAll={pickAll}
+      invertible={invertible}
+      pickScope={libraryPlace ? "library" : "paper"}
       insertInto={pickInsertInto}
       removal={pickRemoval}
       busy={pickBusy || insertingQuestions}
+      onInvert={invertPicks}
+      onCategory={category => void setPickedCategory(category)}
       onPickAll={() => {
         if (libraryPlace) {
           if (library.kind === "knowledge") pickLibraryKnowledge(libraryKnowledgeItems ?? []);
@@ -5013,6 +5101,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         ) : null}
         {libraryPlace && (inspectorOpen || resizingSidebar === "right") ? <QuestionLibraryInspector hidden={!inspectorShown} width={rightWidth}
           question={library.selected} expandSourcesRequest={expandSourcesRequest} onSave={saveQuestionAttributes} onUndo={undoQuestionAttributes}
+          picked={pickedQuestionCount ? { count: pickedQuestionCount, busy: pickBusy || insertingQuestions, onCategory: setPickedCategory } : null}
           knowledge={library.kind === "knowledge" ? { item: library.selectedKnowledge, onOpen: openKnowledge } : undefined}
           onOpenPaper={location => locateQuestion(location, questionBankHighlight(library.query, library.response?.tokens ?? []))} /> : null}
         {!documentOnly && (inspectorOpen || resizingSidebar === "right") ? <Inspector hidden={!inspectorShown || libraryPlace} width={rightWidth} file={activeTab?.file ?? null} inspectorTarget={inspectorTarget}
@@ -5117,6 +5206,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           />
         </Suspense>
       ) : null}
+      {newDocumentPick ? <ChalkLeeNewDocumentDialog name={newDocumentPick.name} layouts={newDocumentPick.layouts}
+        onPick={settleNewDocumentPick} onClose={() => settleNewDocumentPick("cancel")} /> : null}
       <IconTooltipLayer />
       {toast ? <div className="complete-toast">{toast.alert ? <AlertCircle size={16} /> : <CircleCheck size={16} />}{toast.message}</div> : null}
     </main>

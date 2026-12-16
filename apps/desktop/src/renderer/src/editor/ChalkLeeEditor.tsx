@@ -13,11 +13,11 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, Eraser, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListChecks, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, Wand2, X } from "lucide-react";
 import { DatabaseSearch } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
+import { CHALKLEE_CHINESE_FONT_VARIABLE, CHALKLEE_LATIN_FONT_VARIABLE, CHALKLEE_STANDARD_APPEARANCE, chalkLeeFrontPageCount, chalkLeeHeaderFooter, chalkLeeRunningLineVisible, chalkLeeStyleTableCss, chalkLeeUsedAssets, createChalkLeeArchive, compileChalkLeeDesignStyles, mergeChalkLeeDesignStyles, type ChalkLeeBoxStyle, type ChalkLeeDesign, pruneChalkLeeProvenance, openChalkLeeArchiveForEditing, validateChalkLeeSemantics, normalizeChalkLeeDocument, type EditableChalkLeeArchive, type ChalkLeeArchive, type ChalkLeeDocument, type ChalkLeePageAppearance, type ChalkLeeRootNode, type ChalkLeeSourceAnchor, type ChalkLeeTextAppearance, sameChalkLeeValue } from "@chalklee/format";
 import type { WriteDocumentResult } from "../../../shared/contracts";
 import type { ImageCaptureTarget, KnowledgeInsertionPlacement, OutlineItem, PreviewController, PreviewState, QuestionInsertionPlacement, QuestionInsertionResult, SourceCapturedImage, DocumentFrameBox, SourceFrameArea, SourceFrameChoice, SourceFrameOffer, SourceFrameShot, WordFrameBox, ZoomPoint } from "../viewers/types";
 import { documentFrameReplacement, heldReplacement, sourceFrameNames, sourceFramePlaces, sourceFramePlacement, sourceFrameReplacement, sourceFrameSpan, joinedReplacement, type SourceFrameReplaced } from "./sourceFraming";
@@ -96,6 +96,13 @@ import { useChalkLeeBasketDrop } from "./basketDrop";
 import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
 import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity, type FigureHandOff } from "./figureRedraws";
 import { FigureBatch, FigureBatchList } from "./FigureBatch";
+import { ChalkLeeLineSteps } from "./ChalkLeeLineSteps";
+import { ChalkLeeTypeCoverageDialog } from "./ChalkLeeTypeCoverage";
+import { ChalkLeeFormatBasesDialog } from "./ChalkLeeFormatBases";
+import { ChalkLeeSaveTemplateDialog } from "./ChalkLeeSaveTemplate";
+import { CHALKLEE_SAVE_AS_TEMPLATE_EVENT, takeChalkLeeSaveAsTemplateRequest } from "./templateCommands";
+import { chalkLeeLineHeightAtCaret, chalkLeeLineHeightTransaction, chalkLeeLineStyleKeyAtCaret } from "./lineHeightSteps";
+import { chalkLeeStyleKeyLabel, chalkLeeStyleLookIn } from "./paragraphStyleEdits";
 import { FigureRedrawPanel } from "./FigureRedrawPanel";
 import { FigureHandOffContext, FigureHandOffOffer, figureHandOffText, type FigureHandOffApi } from "./FigureHandOff";
 import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
@@ -267,6 +274,10 @@ const CHALKLEE_AUTO_SAVE_DELAY_MS = 1200;
 const LAYOUT_ASSETS_WAIT_MS = 1500;
 /** The paragraph type menu's command that gives every heading of a level the look of the one formatted by hand. */
 const HEADING_LOOK_EVERYWHERE = "heading-look-everywhere";
+
+/** How the paragraph type keys are written: ⌘1 on a Mac, Ctrl+1 elsewhere. */
+// The isolated print/preview window has no desktop API: the toolbar still draws there, as Ctrl+.
+const blockStyleKey = (key: number) => `${window.chalkLee?.platform === "darwin" ? "⌘" : "Ctrl+"}${key}`;
 
 /** The parts of questions a selection is in, innermost first, as `questionParts` gives them. */
 function selectionQuestionParts(selection: EditorState["selection"]): QuestionPart[] {
@@ -451,9 +462,19 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const shownLayout = useMemo(() => chalkLeeLayoutWithPaperPreview(lookLayout, paperStylePreview), [lookLayout, paperStylePreview]);
   const questionNumberPaper = useMemo(() => chalkLeeQuestionNumberPaperAttributes(shownLayout.questionNumbering), [shownLayout.questionNumbering]);
   const [designLayoutCss, setDesignLayoutCss] = useState("");
-  const designScope = useMemo(() => `doc-${crypto.randomUUID()}`, []);
-  const designSource = lookPreview ? lookPreview.css || undefined : design?.css;
-  const designStyles = useMemo(() => designSource ? compileChalkLeeDesignStyles(designSource, designScope) : null, [designSource, designScope]);
+  // The scope the paper carries and the scope its CSS is compiled under must be the same string for the whole life of
+  // the editor: a fresh one on a later render would leave every rule written for the old scope matching nothing.
+  const designScope = `doc-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  // The style sheet's rules go after the document's own CSS: the panel is the truth for what it sets, and the CSS
+  // keeps what the panel cannot say — decorations, ::before, the paper around the words. The two are compiled apart
+  // because the style sheet is the application's own and is the only writer of the `--chalklee-` variables the paper
+  // reads back, while a document's CSS may only read them.
+  const styleSource = useMemo(() => chalkLeeStyleTableCss(lookLayout.styles), [lookLayout.styles]);
+  const designSource = useMemo(() => (lookPreview ? lookPreview.css : design?.css) ?? "", [lookPreview, design?.css]);
+  const designStyles = useMemo(() => mergeChalkLeeDesignStyles(
+    designSource.trim() ? compileChalkLeeDesignStyles(designSource, designScope) : null,
+    styleSource.trim() ? compileChalkLeeDesignStyles(styleSource, designScope, { ownSheet: true }) : null
+  ), [designSource, styleSource, designScope]);
   const designCss = designStyles?.css ?? "";
   // Each box style's own decoration CSS, and the style previewed on a box while its thumbnail is pointed at.
   const [boxStylePreview, setBoxStylePreview] = useState<{ boxId: string; style: ChalkLeeBoxStyle } | null>(null);
@@ -543,6 +564,12 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [caretPlaced, setCaretPlaced] = useState(initialDormantView?.caretPlaced ?? false);
   const [contentRevision, setContentRevision] = useState(0);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
+  // 段落类型清单：标好每段的类型，模板再统一调节。
+  const [typeCoverageOpen, setTypeCoverageOpen] = useState(false);
+  // 整理文档：照原稿的写法给题定类，删掉标记文字。
+  const [formatBasesOpen, setFormatBasesOpen] = useState(false);
+  // 另存为模板：文档现在的样子（以及连内容的样子），等老师起个名字。
+  const [saveTemplateLayout, setSaveTemplateLayout] = useState<{ layout: ChalkLeeLayout; withContent: ChalkLeeLayout } | null>(null);
   const [tableSizePicking, setTableSizePicking] = useState(false);
   useEffect(() => { if (!insertMenuOpen) setTableSizePicking(false); }, [insertMenuOpen]);
   // Opened with the mouse, the menu leaves focus in the paper so the caret stays visible where the content goes;
@@ -1381,6 +1408,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(editor.state.tr));
     setEditorNotice(`已把所有标题 ${handHeading.level} 改成这样，可撤销`);
   }, [editor, handHeading]);
+  // 行距按键改的是光标所在的那一类段落：标题、正文或题目的某一部分，全文这类一起变。
+  const lineTargetKey = editor ? chalkLeeLineStyleKeyAtCaret(editor.state) : null;
+  const lineTargetHeight = editor && lineTargetKey ? chalkLeeStyleLookIn(editor.state, lineTargetKey).lineHeight ?? null : null;
+  const stepLineHeight = useCallback((direction: 1 | -1) => {
+    if (!editor || !lineTargetKey) { setEditorNotice("把光标放到要调行距的段落上：标题、正文或题目的某一部分"); return; }
+    const name = chalkLeeStyleKeyLabel(lineTargetKey);
+    // 跟随模板时从纸上真在画的行距走起，不拿标准值当起点，免得“增大”反而变小。
+    const shown = lineTargetHeight ?? chalkLeeLineHeightAtCaret(editor.view);
+    const change = chalkLeeLineHeightTransaction(editor.state, lineTargetKey, direction, shown);
+    if (!change) {
+      setEditorNotice(`「${name}」的行距已经在${direction > 0 ? "最大" : "最小"}值${lineTargetHeight == null ? "" : ` ${lineTargetHeight} 倍`}，不能再${direction > 0 ? "增大" : "减小"}了`);
+      return;
+    }
+    // 一次按键是一步：撤销退回原来的行距，全文这一类一起回去。
+    editor.view.dispatch(closeHistory(change.transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    setEditorNotice(`已把「${name}」的行距设为 ${change.lineHeight} 倍，全文这一类一起变，可撤销`);
+  }, [editor, lineTargetKey, lineTargetHeight]);
   // The document's whole look: its layout, chosen in document properties.
   const currentDocument = useCallback(() => ({ ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor!.getJSON()) as ChalkLeeRootNode }), [editor]);
   const previewLayout = useCallback((chosen: ChalkLeeLayout | null, previous?: ChalkLeeLayout) => {
@@ -1413,6 +1458,30 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (design?.name === name) return;
     editor.view.dispatch(editor.state.tr.setDocAttribute("runtimeDesign", { css: "", ...design, name }).setMeta("addToHistory", false));
   }, [editor]);
+  // 「另存为模板」从文件树右键和工具栏叫进来时，这份文档现在长什么样只有编辑器知道，所以由它把样子交给对话框；
+  // 存下之后文档就按这套模板走（只是名字，不是一次可撤销的编辑）。样张本身是模板，不再另存。
+  const openSaveTemplate = useCallback(() => {
+    const current = archiveRef.current.document;
+    const name = chalkLeeCurrentLayoutName(current) ?? "";
+    setSaveTemplateLayout({
+      layout: chalkLeeLayoutFromDocument(current, name),
+      // 连段落一起存的那一份：新建文档照它摆好。
+      withContent: chalkLeeLayoutFromDocument(current, name, { keepContent: true })
+    });
+  }, []);
+  useEffect(() => {
+    if (!editor || isSample) return;
+    const ask = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string | null }>).detail?.path;
+      // 指名的那一份由它自己答；没指名的只让眼下这份答，别的标签页里不弹。
+      if (path ? path !== filePath : !active) return;
+      openSaveTemplate();
+    };
+    window.addEventListener(CHALKLEE_SAVE_AS_TEMPLATE_EVENT, ask);
+    // 文件树右键叫的那一份是刚打开的：编辑器起来后自己来取，不然这一声就落空了。
+    if (takeChalkLeeSaveAsTemplateRequest(filePath)) openSaveTemplate();
+    return () => window.removeEventListener(CHALKLEE_SAVE_AS_TEMPLATE_EVENT, ask);
+  }, [editor, isSample, active, filePath, openSaveTemplate]);
   // Editing the template this document goes by, unchanged, from its own properties: the document follows what the
   // template becomes when it is saved, as one undoable step, and the sample's notice names it. A document changed
   // since keeps its own look, as do other documents in the template until it is chosen again.
@@ -1759,7 +1828,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "part-deleted": `已删除${detail?.part ?? ""}；可撤销恢复`,
         "questions-merged": "已合成一道题；可撤销",
         "group-split": "已拆成单独的题；可撤销",
-        "question-unmarked": "已改为正文，内容留在原处；可撤销"
+        "question-unmarked": "已改为正文，内容留在原处；可撤销",
+        "question-category-set": `已设为${detail?.part ?? ""}；题号与样式随之跟上`,
+        "question-category-cleared": "已取消题类；可撤销",
+        "question-numbers-auto": detail?.part && detail.part !== "0" ? `已取消 ${detail.part} 道题的手动编号，改为自动编号；可撤销` : "选中的题目没有手动编号",
+        "fill-blank-needed": "请先选中同一段落里的文字，再点变填空"
       };
       const message = detail ? messages[detail.state] ?? null : null;
       if (message) setEditorNotice(message);
@@ -4723,11 +4796,11 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-block-style-group">
           <i className="chalklee-toolbar-separator" data-toolbar-sep="blockStyle" />
-          {toolbarSlot("blockStyle", (
+          {toolbarSlot("blockStyle", (<>
             <AppSelect
               className="chalklee-block-style-select"
               label="段落类型"
-              title="段落类型：正文、题目或列表"
+              title={`段落类型：正文、题目或列表；${blockStyleKey(1)}~${blockStyleKey(6)} 直接把选中的段落设为标题 ${blockStyleKey(0)} 设回正文`}
               menuWidth={handHeading ? "fit" : 108}
               disabled={!editor || !chalkLeeCanSetBlockStyle(editor.state)}
               value={editor ? chalkLeeActiveBlockStyle(editor.state) : "paragraph"}
@@ -4741,14 +4814,22 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 setTextColorMenuOpen(false); setHighlightColorMenuOpen(false); setIndentMenuOpen(false); setAlignmentMenuOpen(false);
               }}
               options={[
-                { value: "paragraph", label: "正文" },
+                { value: "paragraph", label: "正文", meta: blockStyleKey(0), title: `把选中的段落设回正文（${blockStyleKey(0)}）` },
                 { value: "question", label: "题目", disabled: !editor || !chalkLeeCanSetBlockStyle(editor.state, "question") },
                 { value: "ordered", label: "有序列表" }, { value: "bullet", label: "无序列表" },
-                ...[1, 2, 3, 4, 5, 6].map(level => ({ value: `heading-${level}`, label: `标题 ${level}`, disabled: !editor || !chalkLeeCanSetBlockStyle(editor.state, `heading-${level}`) })),
+                ...[1, 2, 3, 4, 5, 6].map(level => ({
+                  value: `heading-${level}`, label: `标题 ${level}`, meta: blockStyleKey(level),
+                  title: `把选中的段落设为标题 ${level}（${blockStyleKey(level)}）`,
+                  disabled: !editor || !chalkLeeCanSetBlockStyle(editor.state, `heading-${level}`)
+                })),
                 ...handHeading ? [{ value: HEADING_LOOK_EVERYWHERE, label: `所有标题 ${handHeading.level} 都改成这样`, group: "", action: true }] : []
               ]}
             />
-          ))}
+            <ChalkLeeLineSteps target={lineTargetKey} lineHeight={lineTargetHeight} onStep={stepLineHeight} />
+            <ToolbarButton label="段落类型清单" active={typeCoverageOpen} disabled={!editor} onClick={() => setTypeCoverageOpen(true)}><ListChecks size={15} /></ToolbarButton>
+            <ToolbarButton label="整理文档" active={formatBasesOpen} disabled={!editor} onClick={() => setFormatBasesOpen(true)}><Wand2 size={15} /></ToolbarButton>
+            <ToolbarButton label="另存为模板" active={Boolean(saveTemplateLayout)} disabled={!editor} onClick={openSaveTemplate}><Save size={15} /></ToolbarButton>
+          </>))}
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-font-family-group">
           <i className="chalklee-toolbar-separator" data-toolbar-sep="fontFamily" />
@@ -5141,6 +5222,15 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}
       {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
+      {editor && typeCoverageOpen ? <ChalkLeeTypeCoverageDialog editor={editor} onClose={() => setTypeCoverageOpen(false)} /> : null}
+      {editor && formatBasesOpen ? <ChalkLeeFormatBasesDialog editor={editor} onClose={() => setFormatBasesOpen(false)} /> : null}
+      {editor && saveTemplateLayout ? <ChalkLeeSaveTemplateDialog layout={saveTemplateLayout.layout} contentLayout={saveTemplateLayout.withContent}
+        onSaved={name => {
+          setSaveTemplateLayout(null);
+          adoptLayoutName(name);
+          setEditorNotice(`已存为我的模板“${name}”，以后新建文档或换模板时能选它`);
+        }}
+        onClose={() => setSaveTemplateLayout(null)} /> : null}
       </div>
       {editor && figureRedraws && active ? <FigureBatchList editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
       {recognitionSuggestion ? (
@@ -5203,7 +5293,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               data-zoom={zoom / 100}
               data-column-count={columnCount}
               data-isolate-offscreen-questions={!designSource && columnCount === 1 && editor && editor.state.doc.childCount >= MIN_ISOLATED_PAPER_BLOCKS ? "" : undefined}
-              data-column-layout-pending={columnCount > 1 && !paginationReady && !layoutVisible && !designSource ? "true" : undefined}
+              data-column-layout-pending={columnCount > 1 && !paginationReady && !layoutVisible && !designSource && !designStyles ? "true" : undefined}
               data-heading-numbering={shownLayout.headingNumbering?.style}
               data-side-decorations={shownLayout.pageDecorations?.some(decoration => decoration.place !== "content") ? "true" : undefined}
               data-heading-from={shownLayout.headingNumbering ? shownLayout.headingNumbering.fromLevel ?? 2 : undefined}

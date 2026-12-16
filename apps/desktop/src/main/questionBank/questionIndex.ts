@@ -547,6 +547,13 @@ export class QuestionBankIndex {
     return this.savedCopies(filePath, questionId).map(publicQuestionBankEntry);
   }
 
+  /** The saved copies of several questions at once, for a library edit that changes many of them in one call. */
+  copiesMany(targets: ReadonlyArray<{ filePath: string; questionId: string }>): QuestionBankEntry[][] {
+    this.requireRoot();
+    if (this.rebuildTimer) this.rebuild();
+    return targets.map(target => this.savedCopies(String(target.filePath ?? ""), String(target.questionId ?? "")).map(publicQuestionBankEntry));
+  }
+
   /**
    * The questions that leave the library with these files or folders: in no document outside them and not taken out of
    * the library, one copy of each, in the order of the documents' paths. What 收录题目 holds was kept already and stays

@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransa
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, Check, CircleCheck, Copy, CopyPlus, Gauge, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Pilcrow, Presentation, Replace, Shapes, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, BookOpen, Check, CircleCheck, Copy, CopyPlus, Eraser, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Pilcrow, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -20,7 +20,7 @@ import { useChalkLeeQuestionAssistant, type QuestionAssistantAction } from "../q
 import { useChalkLeeQuestionWhiteboard } from "../questionWhiteboard";
 import { chalkLeePressOnQuestionNumber } from "../questionDrag";
 import { useChalkLeePropertiesToggle } from "../inspectorContext";
-import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
+import { CHALKLEE_CIRCLED_NUMBER_MAX, CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_QUESTION_CATEGORIES, chalkLeeNumberingFrame, chalkLeeQuestionLabelValue, chalkLeeQuestionNumberName } from "@chalklee/format";
 import { chalkLeeFrameNumberOf } from "../autoNumbers";
 import { chalkLeeGroupAnswerColumns, chalkLeeQuestionWithSolutions, chalkLeeSolutionForQuestion } from "../groupSolutions";
 import { AI_SOLUTION, blockContentKinds } from "../blockContent";
@@ -31,6 +31,7 @@ import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../Chal
 import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT, chalkLeeAddAnswerSpaceTransaction, chalkLeeQuestionOffersAnswerSpace } from "../answerSpaceInsert";
 import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
+import { chalkLeeCategoryNumber } from "../../../../shared/document/numbering";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
@@ -41,6 +42,8 @@ import { isQuestionContextTag, questionContextOf, type QuestionContext } from ".
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
 import { chalkLeeAddOptionTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
+import { fillChalkLeeSelectionBlank } from "../blankTyping";
+import { clearChalkLeeManualNumbers } from "../clearManualNumbers";
 
 /** A group whose questions carry their own answers shows them together under it, so it is not offered one of its own. */
 const answeredByParts = (group: ProseMirrorNode) => group.type.name === "questionGroup" && group.content.content.some(child => child.type.name === "subQuestionList"
@@ -256,7 +259,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
   useEffect(() => { if (!offering) setAddPreview(null); }, [offering]);
-  const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered;
+  // 变填空 is always offered while editing, so it can be found beside the add buttons even when nothing is missing.
+  const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered || offering;
   const previewAdd = (part: (typeof missingParts)[number][0] | "note" | "answerSpace") => {
     setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part,
       (part === "questionAnswer" || part === "questionAnalysis") && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
@@ -312,6 +316,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-typing={typing ? "true" : undefined}
       data-chalklee-question={isGroup ? undefined : ""}
       data-chalklee-question-group={isGroup ? "" : undefined}
+      data-chalklee-category={node.attrs.category ?? undefined}
       data-question-style={typeof node.attrs.styleRef === "string" ? node.attrs.styleRef : undefined}
       data-question-role={typeMark?.role ?? undefined}
       data-question-type={typeMark?.type ?? undefined}
@@ -324,7 +329,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
       data-linked-placeholder={linkedPlaceholder ? "true" : "false"}
       data-answer-columns={isGroup ? chalkLeeGroupAnswerColumns(node) || undefined : undefined}
       data-number-large={(fixedValue ?? 0) > CHALKLEE_CIRCLED_NUMBER_MAX ? "true" : undefined}
-      data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() ? "true" : undefined}
+      data-number-written={numberMode === "fixed" && fixedValue === null && fixedNumber.trim() || node.attrs.category ? "true" : undefined}
       style={{ ...node.attrs.runtimeStyle, ...numberStyle }}
       onMouseDown={(event: React.MouseEvent<HTMLElement>) => {
         if (event.button !== 0 || event.shiftKey || isPickModifier(event) || !editor.isEditable) return;
@@ -493,6 +498,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
             onClick={run(addNote)}><Plus size={14} strokeWidth={1.9} /><span>备注</span></button> : null}
+          {offering ? <button type="button" className="chalklee-question-add-extra" aria-label="变填空"
+            title="把选中的文字变成填空线，可撤销"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => {
+              if (!fillChalkLeeSelectionBlank(editor.view)) dispatchChalkLeeFreeAuthoringStatus(editor.view, "fill-blank-needed");
+            }, false, true)}><TextCursorInput size={14} strokeWidth={1.9} /><span>变填空</span></button> : null}
           {aiToCheck ? <button type="button" aria-label="核对无误，去掉答案的 AI 标记"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => {
@@ -515,6 +526,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
+          {numberMode === "fixed" ? <button type="button" title="取消手动题号，改由题类或顺序自动编号，可撤销" aria-label="取消手动编号" onClick={run(() => withPosition(value => {
+            clearChalkLeeManualNumbers(editor.view, [value]);
+          }), true)}><Eraser size={14} /><span>取消手动编号</span></button> : null}
           {canPutInBox || inBox || (openWhiteboard && wholeQuestion) || removable || unmarkable
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
           {canPutInBox ? <button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
@@ -621,7 +635,11 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     node={chalkLeeQuestionWithSolutions(editor.state.doc, context.node)}
     isGroup={isGroup}
     questionType={questionType}
-    onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
+    // Setting a 题类 lets it name the question's number (例1, 练习1): a manual number written by hand is cleared with it.
+    onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, {
+      ...node.attrs, ...attributes,
+      ...("category" in attributes ? { number: chalkLeeCategoryNumber(node.attrs.number, attributes.category) } : {})
+    })))}
     onTypeChange={typeName => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName })))}
     // Subquestions share their group's citation, year and grade.
     paperCitation={paperContext?.citation}
@@ -782,6 +800,12 @@ function QuestionSettings({
                 ...questionType.choices.filter(name => questionType.own || name !== questionType.auto).map(name => ({ value: name, label: name }))
               ]} />
           </div> : null}
+          <div className="chalklee-property-row" title="讲义里这一题是随讲随练的例题、当堂练习，还是课后作业；模板可以给三类各设一套样式，也各带一套编号。光标在题里时按 Alt+1/2/3 也可以直接设，再按一次取消">
+            <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" /><span>题类</span>
+            <AppSelect className="chalklee-property-select" label="题类" menuWidth="fit" menuAlign="end" value={node.attrs.category ?? ""}
+              onChange={value => onChange({ category: value || null })}
+              options={[{ value: "", label: "未设置" }, ...CHALKLEE_QUESTION_CATEGORIES.map((item, index) => ({ value: item.id, label: item.name, meta: `Alt+${index + 1}` }))]} />
+          </div>
           <div className="chalklee-property-row">
             <Gauge size={16} strokeWidth={1.75} aria-hidden="true" /><span>难度</span>
             <AppSelect className="chalklee-property-select" label="题目难度" menuWidth="fit" menuAlign="end" value={node.attrs.difficulty ?? ""} onChange={value => onChange({ difficulty: value || null })}

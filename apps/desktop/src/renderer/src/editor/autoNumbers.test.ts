@@ -18,8 +18,8 @@ const schema = getSchema([
 ]);
 
 const text = (id: string, value: string) => schema.nodes.paragraph.create({ id }, schema.text(value));
-const question = (id: string, number: Record<string, unknown> = { mode: "auto" }) => schema.nodes.question.create(
-  { id, number },
+const question = (id: string, number: Record<string, unknown> = { mode: "auto" }, category?: string) => schema.nodes.question.create(
+  { id, number, ...(category ? { category } : {}) },
   schema.nodes.questionStem.create({ id: `${id}_stem` }, text(`${id}_body`, id))
 );
 
@@ -53,6 +53,24 @@ describe("ChalkLee automatic question numbers", () => {
       question("d")
     ]);
     expect(numbers(doc)).toEqual({ a: "1.", d: "4." });
+  });
+
+  it("counts each category on its own, leaving the paper's numbers where they were", () => {
+    const doc = schema.nodes.doc.create(null, [
+      question("a", { mode: "auto" }, "example"),
+      question("b", { mode: "auto" }, "example"),
+      question("c"),
+      question("d", { mode: "auto" }, "practice")
+    ]);
+    const counts: Record<string, string> = {};
+    for (const decoration of chalkLeeAutoNumberDecorations(doc).find()) {
+      if (!decoration.spec || decoration.from === undefined) continue;
+      const found = (decoration as unknown as { type: { attrs?: Record<string, string> } }).type?.attrs?.["data-chalklee-category-count"];
+      if (found) counts[String(doc.nodeAt(decoration.from)?.attrs.id)] = found;
+    }
+    expect(counts).toEqual({ a: "1", b: "2", d: "1" });
+    // 全卷编号照旧数着：例题仍占第 1、2 题的位置，练习是第 4 题。
+    expect(numbers(doc)).toEqual({ a: "1.", b: "2.", c: "3.", d: "4." });
   });
 
   it("keeps displayed numbers and question spacing in sync across edits, deletion and undo", () => {
