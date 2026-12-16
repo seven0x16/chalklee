@@ -1,8 +1,8 @@
-import { ArrowUpRight, Award, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, ListTree, PenLine, Shapes, SlidersHorizontal, Tag } from "lucide-react";
+import { ArrowUpRight, Award, BookOpen, ChevronDown, ChevronUp, FileText, Gauge, ListOrdered, ListTree, PenLine, Shapes, SlidersHorizontal, Tag } from "lucide-react";
 import type { KnowledgeResult } from "../../../shared/questionBank/knowledge";
 import { KNOWLEDGE_TITLE_MAX } from "../../../shared/questionBank/knowledgeMarks";
 import { useEffect, useState } from "react";
-import { CHALKLEE_DIFFICULTIES, chalkLeeQuestionNumberName } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_QUESTION_CATEGORIES, chalkLeeQuestionNumberName, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { isQuestionContextTag, QUESTION_DIFFICULTY_LABELS, questionContextOf, type QuestionAttributePatch, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBankCopy, type QuestionBankLocation, type QuestionBankResult } from "../../../shared/questionBank/search";
 import { ChalkLeeDocumentNote } from "../editor/ChalkLeeDocumentProperties";
 import { ChalkLeeQuestionContextRows } from "../editor/ChalkLeeQuestionContext";
@@ -25,12 +25,22 @@ interface QuestionEditing {
   onOpenPaper(location: QuestionBankLocation): void;
 }
 
-export function QuestionLibraryInspector({ width, hidden, question, knowledge, expandSourcesRequest = 0, onSave, onUndo, onOpenPaper }: QuestionEditing & {
+/** 题类 for the questions ticked in the library, written copy by copy through the path 设题类 in the bar uses. */
+export interface QuestionLibraryPicked {
+  /** Ticked questions, knowledge left out. */
+  count: number;
+  busy?: boolean;
+  onCategory(category: ChalkLeeQuestionCategory | null): void | Promise<void>;
+}
+
+export function QuestionLibraryInspector({ width, hidden, question, knowledge, picked = null, expandSourcesRequest = 0, onSave, onUndo, onOpenPaper }: QuestionEditing & {
   width: number;
   hidden: boolean;
   question: QuestionBankResult | null;
   /** While the library lists knowledge: the one chosen there, shown in place of a question. */
   knowledge?: { item: KnowledgeResult | null; onOpen(item: KnowledgeResult): void };
+  /** Questions ticked in the library: one 题类 for all of them at once. */
+  picked?: QuestionLibraryPicked | null;
   /** Incremented when the teacher explicitly asks to inspect all copies of the selected question. */
   expandSourcesRequest?: number;
 }) {
@@ -77,15 +87,49 @@ export function QuestionLibraryInspector({ width, hidden, question, knowledge, e
         </h2>
         <div className="inspector-section-content">
           <SidebarOverlayScrollArea className="chalklee-question-settings-scroll">
+            {picked ? <PickedCategorySettings {...picked} /> : null}
             {question ? <QuestionProperties key={questionKey!} question={question}
               sourcesExpanded={sourceList.expanded}
               onToggleSources={() => setSourceList(current => ({ ...current, expanded: !current.expanded }))}
               onSave={onSave} onUndo={onUndo} onOpenPaper={onOpenPaper} />
+              : picked ? null
               : <PanelEmptyNote icon={<SlidersHorizontal size={20} />} title="未选择题目"><p>在中间点选一道题，查看和修改它的属性。</p></PanelEmptyNote>}
           </SidebarOverlayScrollArea>
         </div>
       </section>
     </aside>
+  );
+}
+
+/**
+ * 题类 for every question ticked in the library, at once: chosen here as 设题类 in the bar chooses it, and written
+ * through the same save, so each paper's numbering follows.
+ */
+function PickedCategorySettings({ count, busy = false, onCategory }: QuestionLibraryPicked) {
+  const [saving, setSaving] = useState(false);
+  const unavailable = saving || busy;
+  const change = async (value: string) => {
+    if (unavailable) return;
+    setSaving(true);
+    try { await onCategory(value === "none" ? null : value as ChalkLeeQuestionCategory); }
+    finally { setSaving(false); }
+  };
+  return (
+    <section className="chalklee-property-group question-library-picked" aria-label="已选题目的题类" aria-busy={saving}>
+      <header>
+        <span>已选 {count} 题</span>
+        <small>一起设题类，编号随之重排</small>
+      </header>
+      <div className="chalklee-property-card">
+        <div className="chalklee-property-row">
+          <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" /><span>题类</span>
+          <AppSelect className="chalklee-property-select question-library-picked-category" label="已选题目的题类" menuWidth="fit" menuAlign="end"
+            value="" placeholder="设题类" disabled={unavailable} title="给已选的题一起设题类：例题、练习或作业"
+            options={[...CHALKLEE_QUESTION_CATEGORIES.map(item => ({ value: item.id, label: item.name })), { value: "none", label: "未设置" }]}
+            onChange={value => void change(value)} />
+        </div>
+      </div>
+    </section>
   );
 }
 

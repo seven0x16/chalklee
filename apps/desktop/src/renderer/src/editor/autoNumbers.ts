@@ -66,9 +66,12 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
     parent.forEach((child, offset, index) => {
       const position = contentStart + offset;
       if (NUMBERED_NODES.has(child.type.name)) {
+        const handle = counted(child);
         const count = next(child);
+        // 题类自带编号：例题数例1、例2，练习从练习1重数；题类由文档的样式表决定怎么写。
+        const categoryCount = counter.category(handle);
         // The question a numbered box names (例1) shows no number of the paper's: the box's title says it.
-        const framed = paper ? counter.frame(counted(child)) : null;
+        const framed = paper ? counter.frame(handle) : null;
         if (framed) add(position, position + child.nodeSize, { "data-frame-number": String(framed.count) }, { frameNumber: framed });
         const autoNumber = count !== null && ["auto", "continue"].includes(child.attrs.number?.mode ?? "auto") ? count : undefined;
         const attrs: Record<string, string> = {};
@@ -76,6 +79,7 @@ function collectNumbers(doc: ProseMirrorNode, add: (...args: NumberMark) => void
           attrs["data-chalklee-auto-number"] = String(autoNumber);
           if (autoNumber > CHALKLEE_CIRCLED_NUMBER_MAX) attrs["data-number-large"] = "true";
         }
+        if (categoryCount !== null) attrs["data-chalklee-category-count"] = String(categoryCount);
         // Page spacers and the gap cursor can come and go between siblings without changing their spacing.
         const following = paper ? parent.maybeChild(index + 1) : null;
         if (following && NUMBERED_NODES.has(following.type.name)) attrs["data-following-block"] = "question";

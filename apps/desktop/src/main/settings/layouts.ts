@@ -113,9 +113,14 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       ...(layout.headerFooter ? { headerFooter: layout.headerFooter } : {}),
       ...(layout.headingNumbering ? { headingNumbering: layout.headingNumbering } : {}),
       ...(layout.questionNumbering ? { questionNumbering: layout.questionNumbering } : {}),
-      ...(layout.pageDecorations ? { pageDecorations: layout.pageDecorations } : {})
+      ...(layout.pageDecorations ? { pageDecorations: layout.pageDecorations } : {}),
+      ...(layout.styles ? { styles: layout.styles } : {})
     }
   };
+  if (chalkLeeSchemaErrors(probe).length > 0) return false;
+  // The skeleton a template starts a document with has to be a body the editor can open. Empty 题目 regions are
+  // allowed there: a template may hold a 例题 box with nothing in it yet.
+  if (layout.content !== undefined && chalkLeeSchemaErrors({ ...probe, content: layout.content }, { fragment: true }).length > 0) return false;
   if (layout.boxKeywords !== undefined) {
     if (!layout.boxKeywords || typeof layout.boxKeywords !== "object" || Array.isArray(layout.boxKeywords)) return false;
     for (const [ref, words] of Object.entries(layout.boxKeywords)) {
@@ -123,6 +128,6 @@ function isLayout(value: unknown): value is ChalkLeeLayout {
       if (words.some(word => typeof word !== "string" || !word.trim() || Array.from(word.trim()).length > CHALKLEE_BOX_KEYWORD_MAX_LENGTH)) return false;
     }
   }
-  return chalkLeeSchemaErrors(probe).length === 0 && chalkLeePageDecorationIssues(layout.pageDecorations).length === 0
+  return chalkLeePageDecorationIssues(layout.pageDecorations).length === 0
     && (!layout.boxStyleRef || Boolean(layout.boxStyles?.[layout.boxStyleRef]));
 }

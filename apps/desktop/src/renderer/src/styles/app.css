@@ -17,6 +17,10 @@
 @import "./app/running.css";
 @import "./app/images.css";
 @import "./app/figure-redraw.css";
+@import "./app/type-coverage.css";
+@import "./app/format-bases.css";
+@import "./app/save-template.css";
+@import "./app/new-document.css";
 @import "./app/math.css";
 @import "./app/tables.css";
 @import "./app/editor-status.css";

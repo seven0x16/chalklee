@@ -31,6 +31,10 @@ import { ChalkLeeOutputAppendixEntryNode, ChalkLeeOutputAppendixNode, ChalkLeeSo
 import { ChalkLeeQuestionTypeExtension } from "./questionTypeMarks";
 import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
 import { ChalkLeeUnknownAttrsExtension } from "./unknownAttrs";
+import { ChalkLeeQuestionCategoryCursor } from "./questionCategoryCursor";
+import { ChalkLeeQuestionCategoryKeysExtension } from "./questionCategoryKeys";
+import { ChalkLeeBlockStyleKeysExtension } from "./blockStyleKeys";
+import { ChalkLeeClearManualNumbersKeysExtension } from "./clearManualNumbers";
 
 const ChalkLeeTextStyle = TextStyle.extend({
   addAttributes() {
@@ -110,6 +114,9 @@ export const chalkLeeExtensions = [
     trailingNode: false
   }),
   ChalkLeeBoldShortcut,
+  ChalkLeeBlockStyleKeysExtension,
+  ChalkLeeQuestionCategoryCursor,
+  ChalkLeeQuestionCategoryKeysExtension,
   ChalkLeeUnknownAttrsExtension,
   ChalkLeeDocumentNode,
   ChalkLeeParagraphNode,
@@ -152,6 +159,7 @@ export const chalkLeeExtensions = [
   ChalkLeeSearchHighlightExtension,
   ChalkLeeReviewMarkerExtension,
   ChalkLeeAutoNumberExtension,
+  ChalkLeeClearManualNumbersKeysExtension,
   ChalkLeeQuestionStripesExtension,
   ChalkLeeTransientAnswerSpaceExtension,
   ChalkLeeOutputAppendixNode,
