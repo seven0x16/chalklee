@@ -112,6 +112,7 @@ const api: ChalkLeeDesktopApi = {
   setAiReasoning: level => ipcRenderer.invoke("ai:set-reasoning", level),
   testAiService: draft => ipcRenderer.invoke("ai:test-service", draft),
   listAiModels: draft => ipcRenderer.invoke("ai:list-models", draft),
+  detectAiClis: () => ipcRenderer.invoke("ai:detect-clis"),
   getMcpSettings: () => ipcRenderer.invoke("settings:mcp"),
   setMcpEnabled: enabled => ipcRenderer.invoke("settings:set-mcp-enabled", enabled),
   getCloseToTray: () => ipcRenderer.invoke("settings:close-to-tray"),

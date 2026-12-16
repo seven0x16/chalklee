@@ -4,7 +4,7 @@ import { AlertCircle, Check, ChevronRight, CircleOff, ExternalLink, Eye, EyeOff,
 import {
   AI_API_STYLES, AI_CLI_DEFAULT_MODEL, AI_PROVIDER_PRESETS, AI_PROXY_MODES, aiConvertsOriginals, aiModelId, aiModelLabel, aiModelMeta, aiProviderGroup, aiProviderPreset, aiProviderRegion, aiServiceReady, defaultAiServiceName,
   isAiCliProvider, presetBaseUrl, presetModels, usesPresetAddress,
-  type AiApiStyle, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
+  type AiApiStyle, type AiCliInstallation, type AiProviderId, type AiProxyMode, type AiServiceDraft, type AiServicesView, type AiServiceView
 } from "../../../shared/settings/aiProviders";
 import { isDeepSeekService, isZhipuCnService, uniqueName } from "../../../shared/settings/addedServices";
 import { OCR_BUILT_IN_LABELS, OCR_NONE, ocrProvider, type OcrProviderId, type OcrSettingsView } from "../../../shared/settings/ocr";
@@ -459,6 +459,14 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
   const [status, setStatus] = useState<FormStatus>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [models, setModels] = useState<{ key: string; items: string[]; loading: boolean; error?: string }>({ key: "", items: [], loading: false });
+  const [detected, setDetected] = useState<AiCliInstallation[]>([]);
+  useEffect(() => {
+    // Only a new configuration offers what is installed: an existing one already has its program.
+    if (service) return;
+    let current = true;
+    window.chalkLee.detectAiClis().then(items => { if (current) setDetected(items); }, () => undefined);
+    return () => { current = false; };
+  }, [service]);
   const preset = aiProviderPreset(form.provider);
   const providerOption = aiProviderGroup(form.provider);
   const planProvider = providerOption === "bailian" || providerOption === "qianwen" ? providerOption : undefined;
@@ -491,6 +499,21 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
     setForm(current => withAutoName({ ...current, ...providerFields(provider, region) }));
     changed();
   };
+  /** Picks a tool found on this computer: its provider and where that executable sits. */
+  const chooseCli = (installation: AiCliInstallation) => {
+    if (form.provider === installation.provider) {
+      setForm(current => ({ ...current, command: installation.program }));
+    } else {
+      if (providerOption === "qianwen") clearEnteredKey();
+      setForm(current => withAutoName({ ...current, ...providerFields(installation.provider), command: installation.program }));
+    }
+    changed();
+  };
+  const detectedPrograms = new Map<string, string>(detected.map(item => [item.provider, item.program]));
+  const providerChoices = providerOptions("model").map(option => {
+    const program = detectedPrograms.get(option.value);
+    return program ? { ...option, meta: "已检测到", title: `${aiProviderPreset(option.value).description}（${program}）` } : option;
+  });
   const chooseRegion = (regionId: "cn" | "global") => {
     setForm(current => {
       const baseUrl = presetBaseUrl(preset, regionId);
@@ -635,10 +658,22 @@ function ConfigForm({ service, services, initialProvider, conversionGuide, onExt
         : !service && isZhipuCnService(form.baseUrl)
           ? "保存后会自动补齐智谱 GLM-OCR 和智谱联网搜索，可在“模型和服务”中分别修改或删除。" : undefined}>
       <SettingsRow id="ai-provider" label="提供商">
-        <AppSelect className="settings-select" label="提供商" value={providerOption} options={providerOptions("model")} menuWidth={260}
+        <AppSelect className="settings-select" label="提供商" value={providerOption} options={providerChoices} menuWidth={260}
           renderOptionIcon={option => <ServiceIcon value={option.value} />}
           onChange={value => chooseProvider(value as AiProviderId)} />
       </SettingsRow>
+      {!service && detected.length > 0 ? <SettingsRow id="ai-detected-clis" label="本机已检测到的命令行工具" hint="点一下直接选用，并填好程序位置" stacked>
+        <div className="settings-detected-clis" role="group" aria-label="本机已检测到的命令行工具">
+          {detected.map(item => {
+            const selected = form.provider === item.provider && form.command.trim() === item.program;
+            return <button key={item.provider} type="button" className="settings-secondary" aria-pressed={selected} title={item.program} onClick={() => chooseCli(item)}>
+              <ServiceIcon value={item.provider} />
+              <span>{aiProviderPreset(item.provider).label}</span>
+              <small>{item.program}</small>
+            </button>;
+          })}
+        </div>
+      </SettingsRow> : null}
       {planProvider ? <SettingsRow id={`ai-${planProvider}-plan`} label="服务方案" hint="两种方案的 Key 和地址不同">
         <AppSelect className="settings-select" label="服务方案" value={form.provider} options={planOptions(planProvider)}
           onChange={value => choosePlan(value as AiProviderId)} />

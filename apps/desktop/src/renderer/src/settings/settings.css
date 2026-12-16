@@ -400,6 +400,12 @@
 .settings-dialog .settings-secondary.danger { color: var(--cm-ui-danger); }
 .settings-dialog .settings-text-button { height: 28px; padding: 0 8px; border-color: transparent; color: var(--cm-theme-accent-ink); background: transparent; box-shadow: none; }
 :is(.settings-primary, .settings-secondary, .settings-danger, .settings-text-button):disabled { opacity: .48; cursor: default; }
+/* Command-line tools found on this computer: one tap picks the tool and fills where it is installed. */
+.settings-detected-clis { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-detected-clis .settings-secondary { height: 30px; max-width: 100%; padding: 0 10px; }
+.settings-detected-clis .settings-secondary svg { flex: none; }
+.settings-detected-clis .settings-secondary small { max-width: 220px; overflow: hidden; text-overflow: ellipsis; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.settings-detected-clis .settings-secondary[aria-pressed="true"] { border-color: transparent; color: var(--cm-ui-selected-fg); background: var(--cm-ui-selected-bg); box-shadow: var(--cm-ui-selected-shadow); }
 /* "添加" opens a menu of types; it looks like the text button beside a group title, and open, like a pressed control. */
 .settings-dialog .settings-add-menu > .app-select { width: auto; }
 .settings-dialog .settings-add-menu > .app-select > .app-select-trigger {
