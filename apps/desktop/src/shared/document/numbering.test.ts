@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { chalkLeeFixedNumberRunChanges, chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "./numbering";
+import { chalkLeeFixedNumberRunChanges, chalkLeeFixedNumberRunsAfterEdit, chalkLeeQuestionNumbers, chalkLeeSequentialNumbersAsAuto } from "./numbering";
 
 const question = (id: string, number: unknown) => ({ type: "question", attrs: { id, number }, content: [] });
 function paper(...numbers: unknown[]) {
@@ -113,5 +113,20 @@ describe("a run of fixed numbers when questions are added or removed", () => {
     const blocks = chalkLeeFixedNumberRunsAfterEdit(before, after).content.content as Array<{ attrs: { number?: { label: string }; id: string }; content?: Array<{ attrs: { label: string } }> }>;
     expect(blocks.slice(1).map(block => block.attrs.number?.label)).toEqual(["4", "5"]);
     expect(blocks[0].content?.[0].attrs.label).toBe("5");
+  });
+});
+
+describe("a question category's own numbers", () => {
+  const counted = (id: string, category?: string) => ({ type: "question", attrs: { id, number: { mode: "auto" }, ...(category ? { category } : {}) }, content: [] });
+  it("counts each category through the document, 例1 and 例2 before 练习1", () => {
+    const numbers = chalkLeeQuestionNumbers([counted("a", "example"), counted("b", "example"), counted("c", "practice"), counted("d")], undefined);
+    expect([...numbers.categories]).toEqual([["a", 1], ["b", 2], ["c", 1]]);
+    // 全卷编号照旧数着，题类编号只是它在纸上写的那一个。
+    expect([...numbers.places]).toEqual([["a", 1], ["b", 2], ["c", 3], ["d", 4]]);
+  });
+
+  it("counts what is inside a box with the rest", () => {
+    const boxed = { type: "box", attrs: { id: "box" }, content: [counted("a", "homework"), counted("b", "homework")] };
+    expect([...chalkLeeQuestionNumbers([boxed, counted("c", "homework")], undefined).categories]).toEqual([["a", 1], ["b", 2], ["c", 3]]);
   });
 });

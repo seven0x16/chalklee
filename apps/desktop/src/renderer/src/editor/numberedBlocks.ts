@@ -140,6 +140,31 @@ function correctableQuestion(state: EditorState) {
   return { question, stem, raw, number, position: $from.before(1) };
 }
 
+/** Properties a question carries once it is the teacher's own: with any of them it is no mis-conversion any more. */
+const QUESTION_OWN_PROPERTIES = ["category", "score", "difficulty", "typeName", "tags", "styleRef", "note", "citation", "sourceBlankId"] as const;
+
+/**
+ * The question the selection sits in, when it is nothing but one stem of one paragraph: an answer, an analysis, options
+ * or a second stem paragraph would be lost or reordered by turning it back into paragraphs, a single paragraph loses
+ * nothing. A question a heading was turned into is exactly this, so choosing 正文 or a heading takes it back.
+ */
+function questionAround(state: EditorState) {
+  const { $from, $to } = state.selection;
+  if (!(state.selection instanceof TextSelection)) return null;
+  for (let depth = $from.depth; depth >= 1; depth -= 1) {
+    const question = $from.node(depth);
+    if (question.type.name !== "question") continue;
+    if (question.attrs.runtimeAuthoringSource?.kind !== "block-conversion") return null;
+    if (QUESTION_OWN_PROPERTIES.some(key => question.attrs[key] != null)) return null;
+    if ($to.depth < depth || $to.node(depth) !== question) return null;
+    const stem = question.firstChild;
+    if (question.childCount !== 1 || stem?.type.name !== "questionStem" || stem.childCount !== 1) return null;
+    if (stem.firstChild?.type.name !== "paragraph") return null;
+    return { question, stem, position: $from.before(depth) };
+  }
+  return null;
+}
+
 export function chalkLeeActiveBlockStyle(state: EditorState) {
   const blocks = chalkLeeSelectedTextBlocks(state);
   if (!blocks.length) return "paragraph";
@@ -148,6 +173,8 @@ export function chalkLeeActiveBlockStyle(state: EditorState) {
     return first.attrs.listType;
   }
   if (correctableQuestion(state)) return "question";
+  // A question of nothing but its stem says 题目: choosing 正文, a list or a heading is how it goes back to being one.
+  if (questionAround(state)) return "question";
   return first.type.name === "heading" ? `heading-${first.attrs.level}` : "paragraph";
 }
 
@@ -155,6 +182,8 @@ export function chalkLeeCanSetBlockStyle(state: EditorState, value = "paragraph"
   const blocks = chalkLeeSelectedTextBlocks(state);
   if (!blocks.length) return false;
   if (["paragraph", "ordered", "bullet"].includes(value)) return true;
+  // Inside a stem-only question a heading first takes the question apart, then sets what was asked.
+  if (value !== "question" && questionAround(state)) return true;
   if (value === "question" && correctableQuestion(state)) return true;
   if (value === "question" && blocks.length !== 1) return false;
   return blocks.every(({ position }) => state.doc.resolve(position).depth === 0)
@@ -186,6 +215,7 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
   if (!chalkLeeCanSetBlockStyle(state, value)) return null;
   const transaction = closeHistory(state.tr);
   const correction = correctableQuestion(state);
+  const unwrap = value === "question" ? null : questionAround(state);
   if (correction && ["paragraph", "ordered", "bullet"].includes(value)) {
     const { question, stem, raw, number, position } = correction;
     const children = stem.content.content.map((paragraph, index) => paragraph.type.create({
@@ -196,6 +226,20 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
     }, value === "paragraph" && index === 0 ? raw.content.append(paragraph.content) : paragraph.content, paragraph.marks));
     transaction.replaceWith(position, position + question.nodeSize, children);
     preserveTextSelection(state, transaction, value === "paragraph" ? raw.content.size : 0, raw.attrs.id);
+  } else if (unwrap) {
+    // The question was a mis-conversion, or the teacher wants its words as running text: the stem's paragraphs take
+    // the type asked for and stand where the question stood, one undoable step.
+    const type = value.startsWith("heading-") ? state.schema.nodes.heading : state.schema.nodes.paragraph;
+    const listType = ["ordered", "bullet"].includes(value) ? value as "ordered" | "bullet" : null;
+    const blocks = unwrap.stem.content.content.map((paragraph, index) => type.create({
+      ...paragraph.attrs,
+      level: Number(value.slice(8)) || 1,
+      listType,
+      listStart: listType === "ordered" ? paragraph.attrs.listStart ?? index + 1 : null,
+      runtimeAuthoringSource: null
+    }, paragraph.content, paragraph.marks));
+    transaction.replaceWith(unwrap.position, unwrap.position + unwrap.question.nodeSize, blocks);
+    preserveTextSelection(state, transaction);
   } else if (value === "question") {
     if (correction) return null;
     const blocks = chalkLeeSelectedTextBlocks(state);
@@ -214,9 +258,10 @@ export function chalkLeeSetBlockStyleTransaction(state: EditorState, value: stri
     const question = state.schema.nodes.question.create({
       id: `node_${crypto.randomUUID()}`,
       number: start == null ? { mode: "auto" } : { mode: "fixed", label: String(start) },
+      // A question made from words that were no number at all remembers that, so choosing 正文 takes it back.
       runtimeAuthoringSource: match ? {
         kind: "question-number", paragraph: paragraph.copy(node.content.cut(0, match[0].length)).toJSON()
-      } : null
+      } : { kind: "block-conversion" }
     }, state.schema.nodes.questionStem.create({ id: `node_${crypto.randomUUID()}` }, paragraph));
     transaction.replaceWith(position, position + node.nodeSize, question);
     preserveTextSelection(state, transaction, -(match?.[0].length ?? 0), node.attrs.id);
