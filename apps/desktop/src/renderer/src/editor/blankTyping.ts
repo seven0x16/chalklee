@@ -1,7 +1,9 @@
 import { Extension } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView, type NodeView } from "@tiptap/pm/view";
+import { chalkLeeElementScale } from "./viewport";
 
 /**
  * A fill-in line is edited as the underscores teachers type: three make one, each more lengthens it, and Backspace
@@ -176,6 +178,106 @@ export function chalkLeeBlankRoomPt(view: EditorView, position: number): number 
   const text = paragraph.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
   // A hair under the full width, so the line does not wrap from rounding.
   return text > 0 ? Math.floor(text * .75) - 2 : null;
+}
+
+/** A blank that takes selected words' place is kept between three underscores and the longest typed one, in steps of one underscore. */
+function clampBlankWidth(widthPt: number) {
+  const steps = Math.round(widthPt / CHALKLEE_BLANK_UNDERSCORE_PT);
+  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, steps * CHALKLEE_BLANK_UNDERSCORE_PT));
+}
+
+/** How wide the words between two positions are on the paper, in points; null when the page cannot be measured. */
+export function chalkLeeSelectionWidthPt(view: EditorView, from: number, to: number): number | null {
+  try {
+    const start = view.domAtPos(from), end = view.domAtPos(to);
+    const range = document.createRange();
+    range.setStart(start.node, start.offset);
+    range.setEnd(end.node, end.offset);
+    const width = Array.from(range.getClientRects()).filter(rect => rect.width > .5 && rect.height > .5)
+      .reduce((sum, rect) => sum + rect.width, 0);
+    return width > 0 ? clampBlankWidth(width / chalkLeeElementScale(view.dom) * .75) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The selected words of one paragraph, when they can be replaced by a fill-in line as a whole. A formula (an inline
+ * atom) selected on its own is a NodeSelection rather than a text range, and becomes one all the same. */
+function blankableSelection(state: EditorState) {
+  const { selection } = state;
+  const blank = state.schema.nodes.blank;
+  if (!blank) return null;
+  let from: number;
+  let to: number;
+  if (selection instanceof TextSelection) {
+    if (selection.empty) return null;
+    from = selection.from;
+    to = selection.to;
+  } else if (selection instanceof NodeSelection && selection.node.isInline && selection.node.type.name !== "blank") {
+    from = selection.from;
+    to = selection.to;
+  } else return null;
+  const $from = state.doc.resolve(from), $to = state.doc.resolve(to);
+  if ($from.parent !== $to.parent || !$from.parent.inlineContent) return null;
+  if (!$from.parent.canReplaceWith($from.index(), $to.index(), blank)) return null;
+  return { from, to };
+}
+
+/** How wide the words between two positions are, as typing underscores would make them: a Chinese character about
+ * two underscores, a letter or digit about one, a formula about as many as the characters of its LaTeX. */
+function estimateBlankWidthPt(doc: ProseMirrorNode, from: number, to: number) {
+  const textWidth = (value: string) => Array.from(value).reduce((sum, character) => sum + (/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(character) ? 12 : 6), 0);
+  let total = 0;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (node.isText) {
+      total += textWidth(node.textBetween(Math.max(from, pos) - pos, Math.min(to, pos + node.nodeSize) - pos));
+      return false;
+    }
+    if (node.type.name === "mathInline") {
+      total += Math.max(18, Array.from(String(node.attrs.latex ?? "")).length * 6);
+      return false;
+    }
+    if (node.isInline) {
+      total += 18;
+      return false;
+    }
+    return true;
+  });
+  return total;
+}
+
+export function chalkLeeCanSelectionToBlank(state: EditorState) {
+  return blankableSelection(state) !== null;
+}
+
+/**
+ * Replaces the selected words with one fill-in line, as typing underscores over them would: the words become the line's
+ * width (a Chinese character about two underscores, a letter or digit about one), and the caret leaves at its end.
+ * A selection across paragraphs or blocks, or one already a blank, is left alone; one undoable step. A formula selected
+ * as a node goes the same way as the words around it.
+ */
+export function chalkLeeSelectionToBlankTransaction(state: EditorState, widthPt?: number | null): Transaction | null {
+  const target = blankableSelection(state);
+  if (!target) return null;
+  const { from, to } = target;
+  const estimated = estimateBlankWidthPt(state.doc, from, to);
+  const width = clampBlankWidth(widthPt != null && Number.isFinite(widthPt) && widthPt > 0 ? widthPt : estimated);
+  const node = state.schema.nodes.blank.create({ id: `node_${crypto.randomUUID()}`, widthPt: width });
+  const transaction = closeHistory(state.tr).replaceWith(from, to, node);
+  return transaction.setSelection(TextSelection.create(transaction.doc, from + node.nodeSize));
+}
+
+/**
+ * The question's 变填空 button: the selected words become one fill-in line, measured on the paper, as one undoable
+ * step. True when there was a selection to replace; nothing changes otherwise.
+ */
+export function fillChalkLeeSelectionBlank(view: EditorView): boolean {
+  const { from, to } = view.state.selection;
+  const transaction = chalkLeeSelectionToBlankTransaction(view.state, chalkLeeSelectionWidthPt(view, from, to));
+  if (!transaction) return false;
+  view.dispatch(closeHistory(transaction));
+  view.dispatch(closeHistory(view.state.tr));
+  return true;
 }
 
 /** The drawn blank's width and the edges of its number's characters, in its own unzoomed pixels. */

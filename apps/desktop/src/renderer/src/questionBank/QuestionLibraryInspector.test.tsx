@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { QuestionBankCopy, QuestionBankResult } from "../../../shared/questionBank/search";
-import { QuestionLibraryInspector } from "./QuestionLibraryInspector";
+import { QuestionLibraryInspector, type QuestionLibraryPicked } from "./QuestionLibraryInspector";
 
 let root: Root;
 
@@ -18,6 +18,12 @@ beforeEach(() => {
   vi.stubGlobal("Node", window.Node);
   vi.stubGlobal("CustomEvent", window.CustomEvent);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  // linkedom has no popover: the 题类 menu is shown as a popover in the browser, and as a plain element here.
+  const proto = window.HTMLElement.prototype as unknown as Record<string, unknown>;
+  proto.showPopover = () => {};
+  proto.hidePopover = () => {};
+  const elementMatches = window.Element.prototype.matches;
+  proto.matches = function matches(this: Element, selector: string) { return selector === ":popover-open" ? false : elementMatches.call(this, selector); };
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   root = createRoot(document.getElementById("root")!);
 });
@@ -92,6 +98,44 @@ function render(question: QuestionBankResult, expandSourcesRequest = 0, onOpenPa
 
 const sourceRows = () => Array.from(document.querySelectorAll<HTMLButtonElement>(".question-library-source-row"));
 const moreButton = () => document.querySelector<HTMLButtonElement>(".question-library-source-more");
+
+describe("QuestionLibraryInspector 已选题目的题类", () => {
+  function renderInspector(question: QuestionBankResult | null, picked: QuestionLibraryPicked | null) {
+    act(() => {
+      root.render(
+        <QuestionLibraryInspector width={280} hidden={false} question={question} picked={picked}
+          onSave={vi.fn(async () => ({ papers: 1, failed: [], undoId: null, error: null }))}
+          onUndo={vi.fn(async () => ({ restored: 1, kept: [] }))}
+          onOpenPaper={vi.fn()} />
+      );
+    });
+  }
+  const trigger = () => document.body.querySelector<HTMLButtonElement>(".question-library-picked-category .app-select-trigger");
+  const options = () => [...document.body.querySelectorAll<HTMLButtonElement>(".app-select-menu .app-select-option")];
+
+  it("sets one 题类 for every ticked question, 未设置 clearing it, and leaves the single-question note out", async () => {
+    const onCategory = vi.fn();
+    renderInspector(null, { count: 2, onCategory });
+    expect(document.querySelector(".question-library-picked")?.getAttribute("aria-label")).toBe("已选题目的题类");
+    expect(document.querySelector(".question-library-picked header")?.textContent).toContain("已选 2 题");
+    expect(document.body.textContent).not.toContain("未选择题目");
+    expect(trigger()?.textContent).toBe("设题类");
+    act(() => trigger()!.click());
+    expect(options().map(option => option.textContent)).toEqual(["例题", "练习", "作业", "未设置"]);
+    await act(async () => { options().find(option => option.textContent === "练习")!.click(); });
+    expect(onCategory).toHaveBeenLastCalledWith("practice");
+    act(() => trigger()!.click());
+    await act(async () => { options().find(option => option.textContent === "未设置")!.click(); });
+    expect(onCategory).toHaveBeenLastCalledWith(null);
+  });
+
+  it("leaves 题类 out with nothing ticked, and holds it while another save is under way", () => {
+    renderInspector(questionWithCopies([]), null);
+    expect(document.querySelector(".question-library-picked")).toBeNull();
+    renderInspector(questionWithCopies([]), { count: 1, busy: true, onCategory: vi.fn() });
+    expect(trigger()?.disabled).toBe(true);
+  });
+});
 
 describe("QuestionLibraryInspector sources list", () => {
   it("omits the copy count for a single source and opens that document on click", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPicked, knowledgePickKey, pickItemKey, pickKey, pickRange, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion } from "./questionPicks";
+import { addPicked, invertPicked, knowledgePickKey, pickItemKey, pickKey, pickRange, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion } from "./questionPicks";
 
 const question = (questionId: string, path = "/w/期中.chalklee"): PickedQuestion => ({ path, questionId, label: null, document: "期中" });
 const knowledge = (knowledgeId: string, path = "/w/讲义.chalklee"): PickedKnowledge => ({
@@ -41,5 +41,17 @@ describe("question picks", () => {
     expect(pickRange(shown, item => item, "elsewhere", "d")).toBeNull();
     // Questions already ticked keep their place; the rest of the range follows.
     expect(ids(addPicked([question("c"), question("x")], ["b", "c", "d"].map(id => question(id))))).toEqual(["c", "x", "b", "d"]);
+  });
+
+  it("inverts the ticks of what is listed, and leaves the ticks of another paper alone", () => {
+    const listed = ["a", "b", "c", "d"].map(id => question(id));
+    const elsewhere = question("z", "/w/月考.chalklee");
+    // Ticked a and c: b and d come on, a and c come off, the other paper's z stays.
+    expect(ids(invertPicked([question("a"), elsewhere, question("c")], listed))).toEqual(["z", "b", "d"]);
+    // Nothing listed to invert against: the ticks stay as they are.
+    const picks = [question("a")];
+    expect(invertPicked(picks, [])).toBe(picks);
+    // A list whose questions are every one ticked: all of them come off.
+    expect(ids(invertPicked(listed, listed))).toEqual([]);
   });
 });
