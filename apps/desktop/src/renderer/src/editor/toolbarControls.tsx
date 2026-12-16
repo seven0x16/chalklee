@@ -395,13 +395,17 @@ export function LineHeightMenu({ editor, activeLineHeight }: {
   );
 }
 
-export function FontSettingMenuItem({ label, active, icon, onClick }: {
+export function FontSettingMenuItem({ label, active = false, icon, action = false, disabled = false, onClick }: {
   label: string;
-  active: boolean;
+  active?: boolean;
   icon: React.ReactNode;
+  /** Runs a command once instead of switching a style on and off. */
+  action?: boolean;
+  disabled?: boolean;
   onClick(): void;
 }) {
-  return <button type="button" role="menuitemcheckbox" aria-checked={active} className={active ? "active" : ""} onMouseDown={(event) => event.preventDefault()} onClick={onClick}>{icon}<span>{label}</span></button>;
+  return <button type="button" role={action ? "menuitem" : "menuitemcheckbox"} aria-checked={action ? undefined : active} disabled={disabled}
+    className={active ? "active" : ""} onMouseDown={(event) => event.preventDefault()} onClick={onClick}>{icon}<span>{label}</span></button>;
 }
 
 export function ToolbarSplitMenu({ menuRef, open, label, icon, disabled, onMainClick, onToggle, children }: {

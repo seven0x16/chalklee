@@ -1271,6 +1271,52 @@ describe("ChalkLee question numbers versus ordered lists", () => {
     expect(harness.state().selection.$from.parent.attrs.listType).toBe("ordered");
   });
 
+  it("takes a question a heading was turned into back to running text or a heading", () => {
+    const harness = freeAuthoringHarness(schema.nodes.doc.create(null, [titleHeading(), paragraph("back_home", "求 x 的值")]), "back_home");
+    harness.dispatch(chalkLeeSetBlockStyleTransaction(harness.state(), "heading-3")!);
+    const heading = harness.state().selection.$from.parent;
+    expect(heading.type.name).toBe("heading");
+    harness.dispatch(chalkLeeSetBlockStyleTransaction(harness.state(), "question")!);
+    expect(topLevelQuestions(harness.state().doc)).toHaveLength(1);
+    // The dropdown says 题目 for it, and offers the ways back: 正文, a list or a heading level.
+    expect(chalkLeeActiveBlockStyle(harness.state())).toBe("question");
+    expect(chalkLeeCanSetBlockStyle(harness.state(), "heading-2")).toBe(true);
+    expect(chalkLeeCanSetBlockStyle(harness.state(), "question")).toBe(false);
+    harness.dispatch(chalkLeeSetBlockStyleTransaction(harness.state(), "paragraph")!);
+    const back = harness.state().selection.$from.parent;
+    expect(topLevelQuestions(harness.state().doc)).toHaveLength(0);
+    expect(back.type.name).toBe("paragraph");
+    expect(back.textContent).toBe("求 x 的值");
+    expect(back.attrs.id).toBe(heading.attrs.id);
+    expect(chalkLeeActiveBlockStyle(harness.state())).toBe("paragraph");
+    expectValidChalkLee(harness.state().doc);
+    // Turning it into a heading instead lands the same words as a heading, still one undoable step.
+    expect(harness.undo()).toBe(true);
+    expect(topLevelQuestions(harness.state().doc)).toHaveLength(1);
+    harness.dispatch(chalkLeeSetBlockStyleTransaction(harness.state(), "heading-2")!);
+    expect(topLevelQuestions(harness.state().doc)).toHaveLength(0);
+    expect(harness.state().selection.$from.parent.type.name).toBe("heading");
+    expect(harness.state().selection.$from.parent.attrs.level).toBe(2);
+    expect(harness.state().selection.$from.parent.textContent).toBe("求 x 的值");
+    expectValidChalkLee(harness.state().doc);
+  });
+
+  it("does not take apart a question of more than one paragraph, or one with its own properties", () => {
+    const harness = freeAuthoringHarness(schema.nodes.doc.create(null, [titleHeading(), paragraph("two_bodies", "第一段")]), "two_bodies");
+    harness.dispatch(chalkLeeSetBlockStyleTransaction(harness.state(), "question")!);
+    expect(chalkLeeActiveBlockStyle(harness.state())).toBe("question");
+    const questionPosition = harness.state().selection.$from.before(1);
+    const question = harness.state().doc.nodeAt(questionPosition)!;
+    harness.dispatch(harness.state().tr.setNodeMarkup(questionPosition, undefined, { ...question.attrs, score: 5 }));
+    expect(chalkLeeActiveBlockStyle(harness.state())).toBe("paragraph");
+    expect(chalkLeeCanSetBlockStyle(harness.state(), "heading-1")).toBe(false);
+    const transaction = chalkLeeSetBlockStyleTransaction(harness.state(), "paragraph");
+    if (transaction) harness.dispatch(transaction);
+    expect(topLevelQuestions(harness.state().doc)).toHaveLength(1);
+    expect(firstQuestionStemText(harness.state().doc)).toBe("第一段");
+    expectValidChalkLee(harness.state().doc);
+  });
+
   it("does not unwrap a question when adding a list to a later stem paragraph", () => {
     const harness = freeAuthoringHarness(schema.nodes.doc.create(null, [titleHeading(), paragraph("multi_stem")]), "multi_stem");
     typeNativeKeyboardText(harness, "1.请按步骤计算");

@@ -3,12 +3,11 @@ import StarterKit from "@tiptap/starter-kit";
 import { EditorState, NodeSelection, TextSelection, type Plugin } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { describe, expect, it } from "vitest";
-import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeParagraphNode } from "./extensions/nodes";
+import { ChalkLeeBlankNode, ChalkLeeDocumentNode, ChalkLeeInlineMathNode, ChalkLeeParagraphNode } from "./extensions/nodes";
 import { chalkLeeStructuralExtensions } from "./extensions/questionNodes";
 import { chalkLeeQuestionShape } from "./questionTypeMarks";
-import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankTypingTransaction } from "./blankTyping";
-
-const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlankNode]);
+import { ChalkLeeBlankTypingExtension, chalkLeeBlankArrowTransaction, chalkLeeBlankCaret, chalkLeeBlankCaretTransaction, chalkLeeBlankDeleteTransaction, chalkLeeBlankTypingTransaction, chalkLeeCanSelectionToBlank, chalkLeeSelectionToBlankTransaction } from "./blankTyping";
+const schema = getSchema([StarterKit.configure({ document: false, paragraph: false }), ChalkLeeDocumentNode, ChalkLeeParagraphNode, ChalkLeeBlankNode, ChalkLeeInlineMathNode]);
 const plugins = ChalkLeeBlankTypingExtension.config.addProseMirrorPlugins!.call({} as never) as Plugin[];
 const line = (...content: unknown[]) => schema.nodeFromJSON({ type: "doc", content: [{ type: "paragraph", attrs: { id: "p" }, content }] });
 const text = (value: string) => ({ type: "text", text: value });
@@ -106,6 +105,71 @@ describe("ChalkLee blanks edited like underscores", () => {
     state = state.apply(chalkLeeBlankTypingTransaction(state, 6, 7, "_")!);
     expect(shape(state.doc)).toBe("Stay [5:30].");
     expect(chalkLeeBlankCaret(state)).toEqual({ pos: 6, offset: 2 });
+  });
+});
+
+describe("replacing selected words with a fill-in line", () => {
+  const selected = (doc: ProseMirrorNode, word: string) => {
+    const from = 1 + doc.textContent.indexOf(word);
+    return EditorState.create({ doc, selection: TextSelection.create(doc, from, from + word.length) });
+  };
+
+  it("turns the selected words of one paragraph into one blank as wide as they were", () => {
+    const doc = line(text("光速约为 30 万千米每秒，是宇宙最快速度。"));
+    const state = selected(doc, "30 万千米每秒");
+    expect(chalkLeeCanSelectionToBlank(state)).toBe(true);
+    const transaction = chalkLeeSelectionToBlankTransaction(state)!;
+    const after = state.apply(transaction);
+    const [before, blank, rest] = after.doc.firstChild!.content.content;
+    expect(before.text).toBe("光速约为 ");
+    expect(blank.type.name).toBe("blank");
+    expect(blank.attrs.widthPt).toBe(78);
+    expect(blank.attrs.id).toMatch(/^node_/);
+    expect(rest.text).toBe("，是宇宙最快速度。");
+    // The caret leaves right after the line, ready for whatever is typed next.
+    expect(after.selection.from).toBe(1 + before.nodeSize + blank.nodeSize);
+  });
+
+  it("takes the measured width, stays within three underscores to the longest line, and leaves other selections alone", () => {
+    const doc = line(text("答案是 42。"));
+    const state = selected(doc, "42");
+    expect(chalkLeeSelectionToBlankTransaction(state, 90)!.doc.firstChild!.content.content[1].attrs.widthPt).toBe(90);
+    expect(chalkLeeSelectionToBlankTransaction(state, 900)!.doc.firstChild!.content.content[1].attrs.widthPt).toBe(360);
+    expect(chalkLeeSelectionToBlankTransaction(state, 4)!.doc.firstChild!.content.content[1].attrs.widthPt).toBe(18);
+    expect(chalkLeeCanSelectionToBlank(EditorState.create({ doc, selection: TextSelection.create(doc, 1) }))).toBe(false);
+    const two = schema.nodeFromJSON({ type: "doc", content: [
+      { type: "paragraph", attrs: { id: "a" }, content: [text("第一段")] },
+      { type: "paragraph", attrs: { id: "b" }, content: [text("第二段")] }
+    ] });
+    const across = EditorState.create({ doc: two, selection: TextSelection.create(two, 2, 7) });
+    expect(chalkLeeCanSelectionToBlank(across)).toBe(false);
+    expect(chalkLeeSelectionToBlankTransaction(across)).toBeNull();
+  });
+  it("turns a formula and the words around it into one blank, whether the formula is selected alone or with the text", () => {
+    const doc = schema.nodeFromJSON({ type: "doc", content: [{ type: "paragraph", attrs: { id: "p" }, content: [
+      text("已知 "), { type: "mathInline", attrs: { latex: "S_{阴影}=4" } }, text("，求面积")
+    ] }] });
+    // Clicking an atom selects the node itself rather than a text range.
+    const onlyMath = EditorState.create({ doc, selection: NodeSelection.create(doc, 1 + "已知 ".length) });
+    expect(chalkLeeCanSelectionToBlank(onlyMath)).toBe(true);
+    const converted = onlyMath.apply(chalkLeeSelectionToBlankTransaction(onlyMath)!);
+    const [before, lineNode, after] = converted.doc.firstChild!.content.content;
+    expect(before.text).toBe("已知 ");
+    expect(lineNode.type.name).toBe("blank");
+    expect(lineNode.attrs.widthPt).toBe(48); // eight characters of LaTeX, about one underscore each
+    expect(after.text).toBe("，求面积");
+
+    // Dragging across the words and the formula: the text range covers the atom too.
+    const spanning = EditorState.create({ doc, selection: TextSelection.create(doc, 1, doc.firstChild!.nodeSize - 1) });
+    expect(chalkLeeCanSelectionToBlank(spanning)).toBe(true);
+    const whole = spanning.apply(chalkLeeSelectionToBlankTransaction(spanning)!);
+    expect(whole.doc.firstChild!.textContent).toBe("");
+    expect(whole.doc.firstChild!.firstChild!.type.name).toBe("blank");
+    expect(whole.doc.firstChild!.firstChild!.attrs.widthPt).toBe(126); // 78pt of words + 48pt of formula
+
+    // A blank selected whole is already a fill-in line.
+    const already = line(blank(24));
+    expect(chalkLeeCanSelectionToBlank(EditorState.create({ doc: already, selection: NodeSelection.create(already, 1) }))).toBe(false);
   });
 });
 

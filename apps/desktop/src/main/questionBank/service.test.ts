@@ -70,6 +70,15 @@ describe("question bank background service", () => {
     expect((await reopened.search({ query: "数列" })).total).toBe(1);
   });
 
+  it("lists the saved copies of several questions in one worker call", async () => {
+    const root = await workspace("反比例函数的图象");
+    const index = service();
+    await index.open(root, (await scanWorkspace(root)).root);
+    const file = path.join(root, "试卷.chalklee");
+    const lists = await index.copiesMany([{ filePath: file, questionId: "q1" }, { filePath: file, questionId: "missing" }]);
+    expect(lists.map(list => list.map(question => question.questionId))).toEqual([["q1"], []]);
+  });
+
   it("preserves queued user writes when quitting an unfinished index", async () => {
     const root = await workspace("函数");
     const index = service();

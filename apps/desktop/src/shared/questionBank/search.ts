@@ -1,7 +1,7 @@
 import type { ChalkLeeDocument } from "@chalklee/format";
 import type { QuestionTagGroup, QuestionTagTree } from "./tagTree";
 import type { KnowledgeEntry } from "./knowledge";
-import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty } from "@chalklee/format";
+import { CHALKLEE_DIFFICULTIES, CHALKLEE_DIFFICULTY_LABELS, CHALKLEE_QUESTION_CATEGORIES, chalkLeeGroupContinuesNumbers, isChalkLeeDifficulty, type ChalkLeeDifficulty, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import { compareQuestionTypes, questionRoleOf, questionShapeOf, questionTypeFromHeading, questionTypeOf, QUESTION_TYPE_MAX_LENGTH, subQuestionRoleOf, type QuestionTypeRole } from "./questionTypes";
 import { PRESET_COURSES, type PresetCourse } from "./tagPresets/presetCourses";
 import { createEmptyChalkLeeDocument } from "../document/newDocument";
@@ -395,6 +395,8 @@ export interface QuestionAttributePatch {
   score?: number | null;
   /** The teacher's note on the copy shown; null removes it. */
   note?: string | null;
+  /** 例题 / 练习 / 作业 on the copy shown, which is what 组卷 sets in bulk; null clears it. */
+  category?: ChalkLeeQuestionCategory | null;
 }
 
 /** IPC input is untrusted: only these attributes, tags trimmed and unique, an empty list clearing them. */
@@ -418,6 +420,11 @@ export function normalizeQuestionAttributePatch(input: unknown): QuestionAttribu
   if ("note" in value) {
     if (value.note !== null && typeof value.note !== "string") throw new Error("备注格式无效。");
     patch.note = questionNote(value.note);
+  }
+  if ("category" in value) {
+    const category = typeof value.category === "string" ? value.category.trim() : value.category;
+    if (category !== null && !CHALKLEE_QUESTION_CATEGORIES.some(item => item.id === category)) throw new Error("题类无效。");
+    patch.category = category as ChalkLeeQuestionCategory | null;
   }
   if (!Object.keys(patch).length) throw new Error("没有要修改的属性。");
   return patch;
@@ -1837,16 +1844,17 @@ export function questionCopyEdits(copies: ReadonlyArray<Pick<QuestionBankEntry, 
 }
 
 /** The library attributes a question holds; an absent one is null. */
-export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null }
+export interface QuestionAttributeValues { tags: string[] | null; difficulty: QuestionDifficulty | null; score: number | null; note: string | null; category: ChalkLeeQuestionCategory | null }
 
 export function questionAttributeValues(attrs: Record<string, unknown> | undefined): QuestionAttributeValues {
   const tags = Array.isArray(attrs?.tags) ? attrs.tags.filter((tag): tag is string => typeof tag === "string" && tag.length > 0) : [];
-  const difficulty = attrs?.difficulty;
+  const difficulty = attrs?.difficulty, category = attrs?.category;
   return {
     tags: tags.length ? tags : null,
     difficulty: isChalkLeeDifficulty(difficulty) ? difficulty : null,
     score: typeof attrs?.score === "number" && Number.isFinite(attrs.score) ? attrs.score : null,
-    note: questionNote(attrs?.note)
+    note: questionNote(attrs?.note),
+    category: CHALKLEE_QUESTION_CATEGORIES.find(item => item.id === category)?.id ?? null
   };
 }
 
@@ -1866,13 +1874,24 @@ export function questionAttributesOf(values: QuestionAttributeValues, patch: Que
   return Object.fromEntries((Object.keys(patch) as Array<keyof QuestionAttributePatch>).map(key => [key, values[key]]));
 }
 
-/** One copy's attributes before and after a library edit, so the edit can be put back. */
-export interface QuestionAttributeChange { path: string; questionId: string; before: QuestionAttributePatch; after: QuestionAttributePatch }
+/** One copy's attributes before and after a library edit, so the edit can be put back. A manual number the edit
+ * cleared so the category could name the question is kept with it, to be written back with the attributes. */
+export interface QuestionAttributeChange { path: string; questionId: string; before: QuestionAttributePatch; after: QuestionAttributePatch; beforeNumber?: { mode: "fixed"; label: string } }
 
 /** A library edit saved: the papers it changed, an undo when it changed more than one, and papers a failure left out. */
 export interface QuestionAttributeSaveResult { papers: number; undoId: string | null; failed: string[]; error: string | null }
 /** Papers put back, and the ones changed again since, which keep their newer state. */
 export interface QuestionAttributeUndoResult { restored: number; kept: string[] }
+
+/** One question's attributes in a batch edit the library sends in a single call. */
+export interface QuestionBatchAttributeUpdate { path: string; questionId: string; attrs: QuestionAttributePatch }
+/** A question a batch edit could not write. */
+export interface QuestionBatchAttributeFailure { path: string; questionId: string }
+/**
+ * A batch save: questions changed and already as asked, papers written once each, questions left out, and one undo
+ * for everything changed. The library refreshes once when it returns.
+ */
+export interface QuestionBatchAttributeSaveResult { changed: number; papers: number; unchanged: number; failed: QuestionBatchAttributeFailure[]; undoId: string | null; error: string | null }
 
 export const questionPaperName = (filePath: string) => filePath.split(/[\\/]/).pop()!.replace(/\.chalklee$/i, "");
 

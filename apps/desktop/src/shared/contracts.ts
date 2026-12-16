@@ -6,6 +6,7 @@ import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView, O
 import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
 import type { ConversionBatchAction, ConversionPreparationReply, ConversionPreparationRequest, ConversionTask, StartConversionRequest } from "./conversion/tasks";
 import type { MarkerRuleSet, RulePreview } from "./conversion/markerRules";
+import type { ChalkLeeTypeAnswer, ChalkLeeTypeAskRequest } from "./ai/blockTypes";
 import type { AgentEditorReply, AgentEditorRequest } from "./agent/editing";
 import type { QuestionTagTree } from "./questionBank/tagTree";
 import type { TagBackfillResult, TaggingChange, TaggingPreferences } from "./questionBank/taggingScope";
@@ -16,7 +17,7 @@ import type { SourceFrameHandOff } from "./agent/sourceFrameHandOff";
 import type { KnowledgeSearchRequest, KnowledgeSearchResponse, KnowledgeSnapshot } from "./questionBank/knowledge";
 import type { KnowledgeUndoResult } from "./questionBank/knowledgeMarks";
 import type { KnowledgeForEdit } from "./questionBank/knowledgeEdit";
-import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
+import type { KeptQuestions, QuestionAttributePatch, QuestionAttributeSaveResult, QuestionAttributeUndoResult, QuestionBankChange, QuestionBankEntry, QuestionBankOverview, QuestionBankRemovals, QuestionBankSearchRequest, QuestionBankSearchResponse, QuestionBasketItem, QuestionBasketReference, QuestionBatchAttributeSaveResult, QuestionBatchAttributeUpdate, QuestionSnapshot, QuestionThumbnail } from "./questionBank/search";
 import type { DocumentVersions, OpenPaperHistory } from "./document/versions";
 import type { InstalledPlugin, PluginManifest, PluginReview } from "./plugins/manifest";
 import type { DocumentOutputOptions } from "./document/output";
@@ -304,6 +305,8 @@ export interface ChalkLeeDesktopApi {
   /** The markers converting by rules follows in this workspace. */
   getConversionRules(): Promise<MarkerRuleSet>;
   saveConversionRules(rules: MarkerRuleSet): Promise<MarkerRuleSet>;
+  /** 问 AI 这些段在纸上是什么类型：只回来标记，不动字；没认出来的段照实说不出来几段。 */
+  classifyBlocks(request: ChalkLeeTypeAskRequest): Promise<ChalkLeeTypeAnswer>;
   /** What converting by rules would make of the whole original with these markers, nothing saved; null when newer markers came first. */
   previewRuleConversion(sourcePath: string, rules: MarkerRuleSet, joined?: string[]): Promise<RulePreview | null>;
   /** Done trying markers: the PDF pages read for it are let go. */
@@ -526,6 +529,11 @@ export interface ChalkLeeDesktopApi {
    */
   /** Saves on every copy of the question that disagrees; several papers changed come back with an undo. */
   updateQuestionAttributes(path: string, questionId: string, attrs: QuestionAttributePatch): Promise<QuestionAttributeSaveResult>;
+  /**
+   * Saves attributes on many picked questions in one call: each paper is written once, the index rebuilt once and
+   * the library refreshed once when it returns; everything changed shares one undo.
+   */
+  updateQuestionsAttributes(updates: QuestionBatchAttributeUpdate[]): Promise<QuestionBatchAttributeSaveResult>;
   undoQuestionAttributes(undoId: string): Promise<QuestionAttributeUndoResult>;
   /** A question as its document holds it now, unsaved edits included, for editing on its library card. */
   readQuestionForEdit(path: string, questionId: string): Promise<QuestionForEdit>;

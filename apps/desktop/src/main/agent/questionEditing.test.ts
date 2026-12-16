@@ -99,6 +99,28 @@ describe("existing ChalkLee question editing", () => {
     await expect(library.changeQuestionAttributes({ path: file, questionId: "gone", set: { tags: ["新标签"] } })).rejects.toThrow("题目已不存在");
   });
 
+  it("lets a category name a question's number, keeping its manual number to put back", async () => {
+    const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
+    const attrsOf = async (id: string) => ((await readChalkLeeArchive(await readFile(file))).document.content.content
+      .find(node => (node as ChalkLeeQuestionNode).attrs?.id === id) as ChalkLeeQuestionNode).attrs;
+    const change = await library.changeQuestionAttributes({ path: file, questionId: "q2", set: { category: "practice" } });
+    expect(change).toEqual({ path: file, questionId: "q2", before: { category: null }, after: { category: "practice" }, beforeNumber: { mode: "fixed", label: "1" } });
+    expect(await attrsOf("q2")).toMatchObject({ category: "practice", number: { mode: "auto" } });
+    // The question not marked keeps its manual number.
+    expect(await attrsOf("q1")).toMatchObject({ number: { mode: "fixed", label: "1" } });
+
+    expect(await library.restoreQuestionAttributes(change!)).toMatchObject({ kept: false, saved: true });
+    expect(await attrsOf("q2")).toMatchObject({ number: { mode: "fixed", label: "1" } });
+    expect(await attrsOf("q2")).not.toHaveProperty("category");
+
+    // A number given since the edit stays as the teacher wrote it when the category is taken off.
+    const second = await library.changeQuestionAttributes({ path: file, questionId: "q2", set: { category: "practice" } });
+    await library.updateQuestions(file, undefined, [{ questionId: "q2", patch: { attrs: { number: { mode: "fixed", label: "7" } } } }]);
+    expect(await library.restoreQuestionAttributes(second!)).toMatchObject({ kept: false, saved: true });
+    expect(await attrsOf("q2")).toMatchObject({ number: { mode: "fixed", label: "7" } });
+    expect(await attrsOf("q2")).not.toHaveProperty("category");
+  });
+
   it("marks a paper's knowledge keeping a version, and puts the marks back unless they have changed since", async () => {
     const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
     const before = await readFile(file);
@@ -285,5 +307,51 @@ describe("existing ChalkLee question editing", () => {
     prepared.snapshots = [a];
     await expect(service.updateQuestions(file, await agentDocumentRevision(document), [{ questionId: "q1", patch: { answer: ["B"] } }])).rejects.toThrow("保存失败");
     expect(await readFile(file)).toEqual(original); expect(prepared.commit).not.toHaveBeenCalled();
+  });
+  it("changes several questions of one paper in one write, one version and one undo, leaving out ones gone", async () => {
+    const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
+    const before = await readFile(file);
+    const result = await library.changeQuestionsAttributes(file, [
+      { path: file, questionId: "q1", set: { category: "practice" } },
+      { path: file, questionId: "q2", set: { category: "example" } },
+      { path: file, questionId: "gone", set: { category: "practice" } }
+    ]);
+    expect(result).toMatchObject({ saved: true, missing: ["gone"] });
+    expect(result.changes).toEqual([
+      { path: file, questionId: "q1", before: { category: null }, after: { category: "practice" }, beforeNumber: { mode: "fixed", label: "1" } },
+      { path: file, questionId: "q2", before: { category: null }, after: { category: "example" }, beforeNumber: { mode: "fixed", label: "1" } }
+    ]);
+    let saved = (await readChalkLeeArchive(await readFile(file))).document;
+    expect((saved.content.content[1] as ChalkLeeQuestionNode).attrs).toMatchObject({ category: "practice", number: { mode: "auto" } });
+    expect((saved.content.content[2] as ChalkLeeQuestionNode).attrs).toMatchObject({ category: "example", number: { mode: "auto" } });
+    const versions = (await listDocumentVersions(root, file, await readFile(file))).versions;
+    expect(versions).toHaveLength(1);
+    expect(Buffer.from(await readDocumentVersion(root, saved.id, versions[0].id)).equals(before)).toBe(true);
+    // Already as asked: nothing is written.
+    expect(await library.changeQuestionsAttributes(file, [{ path: file, questionId: "q1", set: { category: "practice" } }])).toMatchObject({ saved: false, changes: [] });
+    // One undo puts all of them back in one write.
+    const restored = await library.restoreQuestionsAttributes(file, result.changes);
+    expect(restored).toMatchObject({ saved: true, kept: [] });
+    saved = (await readChalkLeeArchive(await readFile(file))).document;
+    for (const index of [1, 2]) {
+      expect((saved.content.content[index] as ChalkLeeQuestionNode).attrs).toMatchObject({ number: { mode: "fixed", label: "1" } });
+      expect((saved.content.content[index] as ChalkLeeQuestionNode).attrs).not.toHaveProperty("category");
+    }
+    // Within the edit window the undo shares the one version kept before the edit.
+    expect((await listDocumentVersions(root, file, await readFile(file))).versions).toHaveLength(1);
+  });
+  it("puts back only the batch questions not changed since, in one write", async () => {
+    const library = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, version: { reason: "edit" } });
+    const result = await library.changeQuestionsAttributes(file, [
+      { path: file, questionId: "q1", set: { category: "practice" } },
+      { path: file, questionId: "q2", set: { category: "practice" } }
+    ]);
+    await library.changeQuestionsAttributes(file, [{ path: file, questionId: "q2", set: { category: "homework" } }]);
+    const restored = await library.restoreQuestionsAttributes(file, result.changes);
+    expect(restored).toMatchObject({ saved: true, kept: ["q2"] });
+    const saved = (await readChalkLeeArchive(await readFile(file))).document;
+    expect((saved.content.content[1] as ChalkLeeQuestionNode).attrs).not.toHaveProperty("category");
+    expect((saved.content.content[1] as ChalkLeeQuestionNode).attrs).toMatchObject({ number: { mode: "fixed", label: "1" } });
+    expect((saved.content.content[2] as ChalkLeeQuestionNode).attrs).toMatchObject({ category: "homework" });
   });
 });

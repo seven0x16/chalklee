@@ -7,6 +7,7 @@
 
 import { chineseNumber } from "./answerSource";
 import type { SplitRules } from "./splitRules";
+import type { ChalkLeeQuestionCategory } from "@chalklee/format";
 
 export type MarkerKind = "question" | "answer" | "analysis" | "heading" | "ignore";
 export type MarkerNumber = "none" | "arabic" | "chinese" | "letter";
@@ -21,7 +22,14 @@ export interface MarkerRule {
   suffix: string;
   /** For a heading: the level (1–6) the line becomes; 2 when the marker does not say. */
   level?: number;
+  /** 一道题的标记属于哪一类题：例题、练习或作业。整理文档按它给题目设题类，纸上的编号也随之变成例1、练习1。 */
+  category?: ChalkLeeQuestionCategory;
+  /** 整理文档时把标记文字删掉（题号由题类自己画）；写成 false 就留着原文。 */
+  removeText?: boolean;
 }
+
+/** 题类名，用于把手工写进文件的类别收成这三种。 */
+const CATEGORY_IDS: readonly string[] = ["example", "practice", "homework"];
 
 export interface MarkerRuleSet {
   version: 1;
@@ -50,19 +58,45 @@ const LEADING_NUMBER = "(?:[（(]?[ \\t]*(?:\\d{1,3}|[一二三四五六七八�
 const literal = (text: string) => [...text].map(character => /\s/.test(character) ? "[ \\t]*"
   : SAME_MARK[character] ?? (/[\\^$.*+?()[\]{}|/#-]/.test(character) ? `\\x${character.charCodeAt(0).toString(16).padStart(2, "0")}` : character)).join("");
 
-/** What one marker matches, at the start of a line. */
-export function markerPattern(rule: MarkerRule): string {
+/**
+ * What one marker matches, at the start of a line. `withSuffix` false leaves off the mark printed after the number,
+ * which is how a number the paper holds apart from the words is written ("例1" for 例1．).
+ */
+export function markerPattern(rule: MarkerRule, withSuffix = true): string {
   const leading = rule.kind === "question" && rule.number !== "none" ? LEADING_NUMBER : "";
-  const source = `^[ \\t]*${leading}${literal(rule.prefix)}${rule.number === "none" ? "" : "[ \\t]*"}${NUMBER_PATTERNS[rule.number]}${rule.suffix ? "[ \\t]*" : ""}${literal(rule.suffix)}`;
+  const suffix = withSuffix ? rule.suffix : "";
+  const source = `^[ \\t]*${leading}${literal(rule.prefix)}${rule.number === "none" ? "" : "[ \\t]*"}${NUMBER_PATTERNS[rule.number]}${suffix ? "[ \\t]*" : ""}${literal(suffix)}`;
   return rule.number === "letter" ? `/${source}/i` : source;
 }
 
 /** The marker as a teacher reads it, e.g. `例1．`. */
 export const markerExample = (rule: MarkerRule) => `${rule.prefix}${NUMBER_SAMPLES[rule.number]}${rule.suffix}`;
 
+/** One marker as a regular expression, matching at the start of a line; undefined when it does not compile. */
+export function markerRegExp(rule: MarkerRule, withSuffix = true): RegExp | undefined {
+  const source = markerPattern(rule, withSuffix);
+  const slash = /^\/(.*)\/(i?)$/.exec(source);
+  try { return new RegExp(slash ? slash[1] : source, slash?.[2] ? "i" : ""); } catch { return undefined; }
+}
+
+/** What a marker matches at the start of a line, and the number it read; null when the line does not begin with it. */
+export function markerMatch(rule: MarkerRule, text: string): { text: string; length: number; number?: number } | null {
+  const found = markerRegExp(rule)?.exec(text);
+  if (!found || !found[0].trim()) return null;
+  const number = rule.number === "none" ? undefined : chineseNumber(found[1] ?? "");
+  return { text: found[0], length: found[0].length, ...(number !== undefined ? { number } : {}) };
+}
+
+/** Whether a number the paper holds apart from the words spells this marker: "例1" for 例1．, "练习2" for 练习2．. */
+export function markerNumberMatch(rule: MarkerRule, number: string): boolean {
+  const words = number.trim();
+  const found = markerRegExp(rule, false)?.exec(words);
+  return Boolean(words && found && found[0].trim() === words);
+}
+
 /** The markers as the lists the source readers and the organizer match. */
 export function compileMarkerRules(set: MarkerRuleSet): SplitRules {
-  const of = (kind: MarkerKind) => set.rules.filter(rule => rule.kind === kind).map(markerPattern);
+  const of = (kind: MarkerKind) => set.rules.filter(rule => rule.kind === kind).map(rule => markerPattern(rule));
   // A line a teacher marked as a heading is not a question however it is numbered: it opens a section instead.
   const headings = set.rules.filter(rule => rule.kind === "heading").map(rule => ({ pattern: markerPattern(rule), level: rule.level ?? DEFAULT_HEADING_LEVEL }));
   return {
@@ -120,7 +154,14 @@ export function normalizeMarkerRules(raw: unknown): MarkerRuleSet {
     const prefix = typeof rule.prefix === "string" ? rule.prefix.slice(0, MAX_TEXT) : "", suffix = typeof rule.suffix === "string" ? rule.suffix.slice(0, MAX_TEXT) : "";
     if (!kind || !number || (number === "none" && !prefix.trim())) continue;
     const level = kind !== "heading" ? undefined : Math.min(6, Math.max(1, Math.round(Number(rule.level) || DEFAULT_HEADING_LEVEL)));
-    rules.push({ id: typeof rule.id === "string" && rule.id ? rule.id.slice(0, 40) : `marker_${index + 1}`, kind, prefix, number, suffix, ...(level ? { level } : {}) });
+    // 题类只认这三种；删除标记文字只记 false，没写就是删。
+    const category = typeof rule.category === "string" && CATEGORY_IDS.includes(rule.category) ? rule.category as ChalkLeeQuestionCategory : undefined;
+    rules.push({
+      id: typeof rule.id === "string" && rule.id ? rule.id.slice(0, 40) : `marker_${index + 1}`, kind, prefix, number, suffix,
+      ...(level ? { level } : {}),
+      ...(kind === "question" && category ? { category } : {}),
+      ...(kind === "question" && rule.removeText === false ? { removeText: false } : {})
+    });
   }
   return { version: 1, rules };
 }

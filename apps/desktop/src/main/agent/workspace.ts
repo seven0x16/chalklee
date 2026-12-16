@@ -5,9 +5,9 @@ import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:f
 import path from "node:path";
 import JSZip from "jszip";
 import { parseWord, type WordBlock } from "@chalklee/word";
-import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput, type ChalkLeeManifest } from "@chalklee/format";
+import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput, type ChalkLeeManifest, type ChalkLeeQuestionNumber } from "@chalklee/format";
 import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
-import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
+import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit, type AgentQuestionPatch } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
@@ -33,7 +33,7 @@ import type { PreviewView, SourcePages } from "../conversion/previewHost";
 import type { SourceOcrResult } from "../conversion/sourceOcr";
 import { chalkLeeFixedNumberRunsAfterEdit, chalkLeeSequentialNumbersAsAuto } from "../../shared/document/numbering";
 import { outputAnswerSpaceByDefault, outputSolutionsPresent, type DocumentOutputOptions } from "../../shared/document/output";
-import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionCopyEdit } from "../../shared/questionBank/search";
+import { questionAttributeValues, questionAttributesOf, questionCopyPatch, questionPaperName, type QuestionAttributeChange, type QuestionAttributePatch, type QuestionCopyEdit } from "../../shared/questionBank/search";
 import { knowledgeMarkState, sameKnowledgeMarks, withKnowledgeMarks, type KnowledgeMarkState } from "../../shared/questionBank/knowledgeMarks";
 import { knowledgeContentKey, knowledgeEditTarget, withEditedKnowledge, withKnowledgeCopyEdit, withKnowledgeEditUndone, type KnowledgeContentChange, type KnowledgeForEdit } from "../../shared/questionBank/knowledgeEdit";
 import { editCardAnchors, restoreCardAnchors } from "../../shared/questionBank/cardSources";
@@ -668,9 +668,14 @@ export class AgentWorkspaceService {
       const current = questionAttributeValues(node.attrs);
       const patch = questionCopyPatch(edit, current);
       if (!Object.keys(patch).length) return document;
-      const patched = patchAgentQuestions(document, [{ questionId: edit.questionId, patch: { attrs: patch } }]);
+      // Setting a 题类 lets it name the question's number (例1, 练习1); a manual number written by hand yields to it,
+      // as clearing manual numbers does in the editor, and is kept to put back with the attributes.
+      const number = node.attrs.number as ChalkLeeQuestionNumber | null | undefined;
+      const cleared = Boolean(patch.category) && number?.mode === "fixed" ? { mode: "fixed" as const, label: String(number.label ?? "") } : undefined;
+      const attrs: AgentQuestionPatch["attrs"] = { ...patch, ...(cleared ? { number: { mode: "auto" as const } } : {}) };
+      const patched = patchAgentQuestions(document, [{ questionId: edit.questionId, patch: { attrs } }]);
       const after = agentQuestionInventory(patched).find(question => question.id === edit.questionId)!.node;
-      found.change = { questionId: edit.questionId, before: questionAttributesOf(current, patch), after: questionAttributesOf(questionAttributeValues(after.attrs), patch) };
+      found.change = { questionId: edit.questionId, before: questionAttributesOf(current, patch), after: questionAttributesOf(questionAttributeValues(after.attrs), patch), ...(cleared ? { beforeNumber: cleared } : {}) };
       return patched;
     }, [edit.questionId]);
     return result.saved && found.change ? { ...found.change, path: result.path } : null;
@@ -681,9 +686,68 @@ export class AgentWorkspaceService {
     const result = await this.updateDocument(change.path, undefined, document => {
       const node = agentQuestionInventory(document).find(question => question.id === change.questionId)?.node;
       if (!node || JSON.stringify(questionAttributesOf(questionAttributeValues(node.attrs), change.after)) !== JSON.stringify(change.after)) { left.kept = true; return document; }
-      return patchAgentQuestions(document, [{ questionId: change.questionId, patch: { attrs: change.before } }]);
+      const restored = patchAgentQuestions(document, [{ questionId: change.questionId, patch: { attrs: change.before } }]);
+      // The manual number the edit cleared comes back too, unless the teacher has given the question a number since.
+      const number = node.attrs.number as ChalkLeeQuestionNumber | null | undefined;
+      return change.beforeNumber && (!number || number.mode === "auto")
+        ? patchAgentQuestions(restored, [{ questionId: change.questionId, patch: { attrs: { number: change.beforeNumber } } }])
+        : restored;
     }, [change.questionId]);
     return { ...result, kept: left.kept };
+  }
+  /**
+   * A library edit to several questions of one paper in one go: the document is read, validated and written once,
+   * as one step to undo. A question gone from the paper is left out and named in `missing`; the others still change.
+   */
+  async changeQuestionsAttributes(path: string, edits: readonly QuestionCopyEdit[]) {
+    const found = { changes: [] as Array<Omit<QuestionAttributeChange, "path">>, missing: [] as string[] };
+    const result = await this.updateDocument(path, undefined, document => {
+      const next = structuredClone(document);
+      const nodes = new Map(agentQuestionInventory(next).map(question => [question.id, question.node]));
+      let changed = false;
+      for (const edit of edits) {
+        const node = nodes.get(edit.questionId);
+        if (!node) { found.missing.push(edit.questionId); continue; }
+        const attrs = node.attrs as Record<string, unknown>;
+        const current = questionAttributeValues(attrs);
+        const patch = questionCopyPatch(edit, current);
+        if (!Object.keys(patch).length) continue;
+        // Setting a 题类 lets it name the question's number; a manual number written by hand yields to it, as
+        // clearing manual numbers does in the editor, and is kept in the change to put back with the attributes.
+        const number = attrs.number as ChalkLeeQuestionNumber | null | undefined;
+        const cleared = Boolean(patch.category) && number?.mode === "fixed" ? { mode: "fixed" as const, label: String(number.label ?? "") } : undefined;
+        applyQuestionAttributePatch(node, patch);
+        if (cleared) attrs.number = { mode: "auto" };
+        found.changes.push({ questionId: edit.questionId, before: questionAttributesOf(current, patch), after: questionAttributesOf(questionAttributeValues(attrs), patch), ...(cleared ? { beforeNumber: cleared } : {}) });
+        changed = true;
+      }
+      return changed ? next : document;
+    }, edits.map(edit => edit.questionId));
+    return { ...result, changes: result.saved ? found.changes.map(change => ({ ...change, path: result.path })) : [], missing: found.missing };
+  }
+  /**
+   * Puts back what {@link changeQuestionsAttributes} changed on one paper, writing it once. A question changed again
+   * since keeps its newer attributes and is named in `kept`.
+   */
+  async restoreQuestionsAttributes(path: string, changes: readonly QuestionAttributeChange[]) {
+    const kept: string[] = [];
+    const result = await this.updateDocument(path, undefined, document => {
+      const next = structuredClone(document);
+      const nodes = new Map(agentQuestionInventory(next).map(question => [question.id, question.node]));
+      let restored = false;
+      for (const change of changes) {
+        const node = nodes.get(change.questionId);
+        const attrs = node?.attrs as Record<string, unknown> | undefined;
+        if (!node || !attrs || JSON.stringify(questionAttributesOf(questionAttributeValues(attrs), change.after)) !== JSON.stringify(change.after)) { kept.push(change.questionId); continue; }
+        applyQuestionAttributePatch(node, change.before);
+        const number = attrs.number as ChalkLeeQuestionNumber | null | undefined;
+        // The manual number the edit cleared comes back too, unless the teacher has given the question a number since.
+        if (change.beforeNumber && (!number || number.mode === "auto")) attrs.number = { ...change.beforeNumber };
+        restored = true;
+      }
+      return restored ? next : document;
+    }, changes.map(change => change.questionId));
+    return { ...result, kept };
   }
   /**
    * Marks a ChalkLee's knowledge as `next` works it out from what the paper holds now, an open paper's unsaved state
@@ -1247,6 +1311,15 @@ export class AgentWorkspaceService {
       }
       throw new Error("同名副本过多，请调整文件名。");
     });
+  }
+}
+
+/** Writes a library attribute patch onto a question's attrs in place; a null value removes the attribute. */
+function applyQuestionAttributePatch(node: { attrs: object }, patch: QuestionAttributePatch) {
+  const attrs = node.attrs as Record<string, unknown>;
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null || value === undefined) delete attrs[key];
+    else attrs[key] = structuredClone(value);
   }
 }
 

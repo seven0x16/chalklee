@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileSplitRules, matchQuestionPrefix } from "./splitRules";
-import { compileMarkerRules, defaultMarkerRules, markerExample, markerFromLine, markerRuleFromExample, normalizeMarkerRules, type MarkerKind, type MarkerRuleSet } from "./markerRules";
+import { compileMarkerRules, defaultMarkerRules, markerExample, markerFromLine, markerMatch, markerRegExp, markerRuleFromExample, normalizeMarkerRules, type MarkerKind, type MarkerRuleSet } from "./markerRules";
 
 const set = (...rules: [MarkerKind, string][]): MarkerRuleSet => ({ version: 1, rules: rules.map(([kind, example], index) => markerRuleFromExample(kind, example, `r${index}`)!) });
 const compiled = (value: MarkerRuleSet) => compileSplitRules(compileMarkerRules(value));
@@ -72,5 +72,30 @@ describe("marker rules", () => {
     expect(normalizeMarkerRules(undefined)).toEqual(defaultMarkerRules());
     expect(normalizeMarkerRules({ rules: [{ kind: "answer", prefix: "答：", number: "none" }, { kind: "question", prefix: "", number: "none" }, { kind: "other", prefix: "x", number: "none" }] }).rules)
       .toEqual([{ id: "marker_1", kind: "answer", prefix: "答：", number: "none", suffix: "" }]);
+  });
+
+  it("reads the marker as printed and the number it counts with", () => {
+    const rule = markerRuleFromExample("question", "例题1．", "a")!;
+    expect(markerMatch(rule, "例题12． 计算下列各式的值")).toEqual({ text: "例题12．", length: 5, number: 12 });
+    // 标记后面的字一个不动，只有标记本身会被删掉。
+    expect(markerMatch(rule, "例题12． 计算下列各式的值")?.length).toBe("例题12．".length);
+    expect(markerMatch(rule, "计算下列各式的值")).toBeNull();
+    const letter = markerRuleFromExample("question", "A.", "b")!;
+    expect(markerMatch(letter, "a． 甲、乙")).toMatchObject({ text: "a．", length: 2 });
+    expect(markerRegExp(letter)?.flags).toContain("i");
+  });
+
+  it("keeps a kind of question and whether its marker leaves the words, for marking a document by basis", () => {
+    const saved = normalizeMarkerRules({ version: 1, rules: [
+      { id: "a", kind: "question", prefix: "例", number: "arabic", suffix: "．", category: "example" },
+      { id: "b", kind: "question", prefix: "练习", number: "arabic", suffix: "．", category: "practice", removeText: true },
+      { id: "c", kind: "question", prefix: "作业", number: "arabic", suffix: "．", category: "homework", removeText: false },
+      // 题类只认三种，且只有题目的标记才有题类。
+      { id: "d", kind: "question", prefix: "变式", number: "arabic", suffix: "．", category: "variant" },
+      { id: "e", kind: "heading", prefix: "一", number: "chinese", suffix: "、", category: "example" }
+    ] });
+    expect(saved.rules.map(rule => [rule.id, rule.category, rule.removeText])).toEqual([
+      ["a", "example", undefined], ["b", "practice", undefined], ["c", "homework", false], ["d", undefined, undefined], ["e", undefined, undefined]
+    ]);
   });
 });
