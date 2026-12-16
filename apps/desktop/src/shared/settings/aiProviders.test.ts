@@ -86,6 +86,10 @@ describe("AI provider catalog", () => {
     }
   });
 
+  it("recognises Qoder CN CLI alongside Qoder CLI", () => {
+    expect(aiProviderPreset("qoder").cli?.programs).toEqual(["qodercli", "qoderclicn", "qodercn", "qoder"]);
+  });
+
   it("defaults to China Mainland and recognizes either site", () => {
     for (const preset of AI_PROVIDER_PRESETS) {
       expect(presetBaseUrl(preset)).toBe(preset.regions?.find(region => region.id === "cn")?.baseUrl ?? preset.baseUrl);
