@@ -3,6 +3,14 @@
   cursor: default;
 }
 
+/* MathLive sets user-select: none on .ML__latex, which makes a text selection look
+   like it skips over the formula. Allow selection so the highlight matches what copy
+   already includes; the extra class outweighs MathLive's single-class rule. */
+.chalklee-math-render .ML__latex {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* A formula held to the closing mark after it or the opening mark before it (mathPunctuation.ts): a word joiner on that side, in boxes that do not wrap: the box holding the formula's own box counts, and the formula node sets white-space inline. */
 .node-mathInline:is(.chalklee-math-before-closing, .chalklee-math-after-opening),
 .node-mathInline:is(.chalklee-math-before-closing, .chalklee-math-after-opening) > .chalklee-math-node { white-space: nowrap !important; }
