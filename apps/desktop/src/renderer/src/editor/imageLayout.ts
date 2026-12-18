@@ -251,6 +251,35 @@ export function chalkLeeAlignImageTransaction(state: EditorState, id: string, al
   return selectImage(tr, id);
 }
 
+/** Aligns every picture in the document at once, as one undoable change. */
+export function chalkLeeAlignAllImagesTransaction(state: EditorState, align: ChalkLeeImageAlign) {
+  const tr = closeHistory(state.tr);
+  const paragraphs = new Set<number>();
+  let changed = false;
+  state.doc.descendants((node, pos) => {
+    if (!isChalkLeeImage(node) || node.attrs.imagePairId) return;
+    const role = chalkLeeImageRole(state.doc, pos);
+    if (role === "text") return;
+    if (!node.attrs.insetPt && chalkLeeImageAlignment(state.doc, pos) === align) return;
+    if (role === "block") {
+      const wrapped = String(node.attrs.layout ?? "").startsWith("wrap-");
+      if (wrapped && align === "center") return;
+      tr.setNodeMarkup(pos, undefined, wrapped
+        ? { ...node.attrs, insetPt: null, layout: `wrap-${align}` }
+        : { ...node.attrs, insetPt: null, textAlign: align }, node.marks);
+      changed = true;
+      return;
+    }
+    const paragraphPos = state.doc.resolve(pos).before();
+    if (paragraphs.has(paragraphPos)) return;
+    paragraphs.add(paragraphPos);
+    const paragraph = state.doc.resolve(pos).parent;
+    tr.setNodeMarkup(paragraphPos, undefined, { ...paragraph.attrs, textAlign: align }, paragraph.marks);
+    changed = true;
+  });
+  return changed ? tr : null;
+}
+
 function removeFromFlow(tr: Transaction, from: number, node: PMNode) {
   const $from = tr.doc.resolve(from);
   // A region that must hold a block keeps an empty paragraph to type in.

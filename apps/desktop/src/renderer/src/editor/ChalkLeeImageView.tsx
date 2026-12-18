@@ -4,7 +4,7 @@ import { AlignCenter, AlignLeft, AlignRight, ChevronDown, Crop, Image as ImageIc
 import { createPortal } from "react-dom";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, observeChalkLeeImageSlot } from "./imagePairs";
 import { CHALKLEE_FULL_CROP, ChalkLeeImageCropFrame, chalkLeeTrimWhiteMargins, type ChalkLeeCropRect } from "./ChalkLeeImageCrop";
-import { chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
+import { chalkLeeAlignAllImagesTransaction, chalkLeeAlignImageTransaction, chalkLeeImageAlignment, chalkLeeImageLayoutTransaction, chalkLeeImageRole, chalkLeePairCandidates, chalkLeePairImagesTransaction, type ChalkLeeImageAlign, type ChalkLeeImageLayout } from "./imageLayout";
 import { imageBoxStyle } from "./imagePlacement";
 import { useChalkLeeImageDrag } from "./imageDrag";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
@@ -96,6 +96,11 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
   };
   const align = (value: ChalkLeeImageAlign) => {
     const transaction = chalkLeeAlignImageTransaction(editor.state, String(node.attrs.id), value);
+    if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
+    editor.view.focus();
+  };
+  const alignAll = (value: ChalkLeeImageAlign) => {
+    const transaction = chalkLeeAlignAllImagesTransaction(editor.state, value);
     if (transaction) { editor.view.dispatch(transaction); editor.view.dispatch(closeHistory(editor.state.tr)); }
     editor.view.focus();
   };
@@ -455,6 +460,7 @@ export function ChalkLeeImageView({ editor, node, selected, getPos, updateAttrib
             void redraws.redraw(imageId);
           }}><Sparkles size={14} strokeWidth={1.9} />{declined ? "仍然重画" : "AI 重画"}</button> : null : null}
         {loaded && redraws?.batches && assetId && picturesEditable ? <button type="button" title="选择文档里要重画的图，画好后逐张核对" onClick={() => redraws.openList()}>全部重画</button> : null}
+        {picturesEditable ? <button type="button" title="把整篇文档的图片都设为居左，可撤销" onClick={() => alignAll("left")}>全部居左</button> : null}
         {recognizable ? <button type="button" title="用 ChalkLee AI 把图中的题目转成可编辑的文字" onClick={() => askImageAssistant?.(String(node.attrs.id))}><Sparkles size={14} strokeWidth={1.9} />识别题目</button> : null}
         <i className="chalklee-image-tools-divider" aria-hidden="true" />
         <button type="button" className="icon danger" title="删除图片（可撤销）" aria-label="删除图片"
