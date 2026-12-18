@@ -168,4 +168,29 @@ describe("import model request compatibility", async () => {
     (await importReviewStream(credentials))(model, normalizeContext({ messages: [] }));
     expect(vi.mocked(streamSimple).mock.calls.at(-1)![2]).toMatchObject({ maxTokens: 65536 });
   });
+
+  it("routes Gemini through a signature-observing transport without changing the thinking payload", async () => {
+    const proxied = vi.fn() as unknown as typeof fetch;
+    const credentials = { model: "gemini-3.1-flash-lite", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", apiKey: "test-only", provider: "gemini", fetch: proxied };
+    const model = importModel(credentials);
+    (await importStream(credentials))(model, normalizeContext({ messages: [] }));
+    const options = vi.mocked(streamSimple).mock.calls.at(-1)![2]!;
+    // The proxy transport is wrapped, so the raw SSE body can be observed for signatures.
+    expect(options.fetch).toBeDefined();
+    expect(options.fetch).not.toBe(proxied);
+    // onPayload stays async-only for Gemini; the thinking/JSON members are still applied.
+    const payload = await options.onPayload!({ model: model.id, messages: [], stream: true }, model);
+    expect(payload).toMatchObject({ model: model.id, messages: [], stream: true });
+  });
+
+  it("keeps non-Gemini transports and synchronous payloads untouched", async () => {
+    const proxied = vi.fn() as unknown as typeof fetch;
+    const credentials = { model: "deepseek-flash", baseUrl: "https://api.deepseek.com/v1", apiKey: "test-only", provider: "deepseek", fetch: proxied };
+    const model = importModel(credentials);
+    (await importStream(credentials))(model, normalizeContext({ messages: [] }));
+    const options = vi.mocked(streamSimple).mock.calls.at(-1)![2]!;
+    expect(options.fetch).toBe(proxied);
+    const payload = options.onPayload!({ model: model.id, messages: [], stream: true }, model);
+    expect(payload).not.toBeInstanceOf(Promise);
+  });
 });
