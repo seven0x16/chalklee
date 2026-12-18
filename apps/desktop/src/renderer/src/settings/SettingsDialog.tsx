@@ -20,6 +20,15 @@ const PAGE_ICONS: Record<SettingsPage, ReactNode> = {
   mcp: <Plug size={17} aria-hidden="true" />,
   about: <Info size={17} aria-hidden="true" />
 };
+const AI_SETTINGS_TIMEOUT_MS = 20_000;
+
+/** Never leave the settings page on a spinner when an IPC handler never resolves. */
+function withSettingTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), AI_SETTINGS_TIMEOUT_MS);
+    promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+  });
+}
 /** Rows that hold a service's own form fall back to the list when no service exists yet. */
 const FALLBACK_ANCHOR: Record<SettingsPage, string> = { general: "general-language", ai: "ai-services", mcp: "mcp-enabled", about: "about-version" };
 
@@ -71,7 +80,8 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
   useEffect(() => {
     let current = true;
     const fail = (key: SettingsPage) => (error: unknown) => { if (current) setErrors(value => ({ ...value, [key]: settingsErrorMessage(error) })); };
-    window.chalkLee.listAiServices().then(value => { if (current) setServices(value); }).catch(fail("ai"));
+    withSettingTimeout(window.chalkLee.listAiServices(), "读取 ChalkLee AI 设置超时，请重试或重启 ChalkLee。")
+      .then(value => { if (current) setServices(value); }).catch(fail("ai"));
     window.chalkLee.getAboutInfo().then(value => { if (current) setAbout(value); }).catch(fail("about"));
     if (updateState === undefined && window.chalkLee.getAppUpdateState) {
       window.chalkLee.getAppUpdateState().then(value => { if (current) setLocalUpdate(value); }).catch(() => undefined);

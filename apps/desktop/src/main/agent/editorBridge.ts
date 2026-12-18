@@ -9,6 +9,7 @@ export class AgentEditorBridge {
   private editors = new Map<string, EditorClient>();
   private pending = new Map<string, { editor: EditorClient; timer: ReturnType<typeof setTimeout>; resolve(reply: AgentEditorReply): void; reject(error: Error): void }>();
   constructor(private readonly timeoutMs = 12_000) {}
+  get isClosed() { return this.closed; }
   register(owner: string, id: string, path: string, send: EditorClient["send"]) {
     if (this.closed) throw new Error("ChalkLee 已关闭。");
     if (!/^[\da-f-]{36}$/i.test(id)) throw new Error("编辑器 ID 无效。");

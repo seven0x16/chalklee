@@ -939,6 +939,7 @@ function registerIpc(): void {
   registerRemoteImageIpc();
   registerSettingsIpc();
   handleDesktop("agent-editor:register", async (event, id: string, candidate: string) => {
+    if (agentEditors.isClosed) { console.warn("[agent-editor] 应用已关闭，忽略迟到的编辑器注册请求。"); return; }
     if (event.sender !== mainWindow?.webContents || !workspaceRoot) throw new Error("编辑器连接不可用。");
     if (isValidLayoutSamplePath(candidate)) {
       agentEditors.register(`desktop:${event.sender.id}`, id, candidate, request => event.sender.send("agent-editor:request", request));
@@ -2131,6 +2132,7 @@ async function startLocalAgentServer() {
     } }); },
     invoke: async (channel, args) => {
       if (channel === "agent-editor:register") {
+        if (agentEditors.isClosed) { console.warn("[agent-editor] 应用已关闭，忽略迟到的编辑器注册请求。"); return; }
         const [id, candidate, clientId] = args as [string, string, string];
         if (typeof clientId !== "string" || !/^[\da-f-]{36}$/i.test(clientId)) throw new Error("浏览器编辑连接无效。");
         const target = await resolveDesktopDocumentTarget(await workspace(), { path: candidate });

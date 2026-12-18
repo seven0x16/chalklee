@@ -97,9 +97,22 @@ function codeBuddy(catalog: CliCatalog, cwd: string, stop: AbortController): Pro
   };
 }
 
+const CATALOG_TIMEOUT_MS = 15_000;
+
+/** A wall-clock deadline, independent of whether the child process ever reports its exit. */
+function withDeadline<T>(work: Promise<T>, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`读取 ${label} 模型列表超时。`)), CATALOG_TIMEOUT_MS);
+    timer.unref();
+  });
+  return Promise.race([work, deadline]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
 /** Always run in an empty folder. Discard all output except validated model IDs and supported levels. */
 async function readCatalog(provider: AiCliProviderId, command?: string): Promise<CliCatalog> {
   const preset = aiProviderPreset(provider);
+  console.info(`[ai:cli] 开始读取 ${preset.label} 模型列表`);
   const searchPath = await cliSearchPath();
   const program = await resolveCliProgram(preset.cli!.programs, command, searchPath);
   if (!program) throw new Error(`找不到 ${preset.label}，请检查程序位置。`);
@@ -143,8 +156,10 @@ async function readCatalog(provider: AiCliProviderId, command?: string): Promise
   } finally {
     await rm(cwd, { recursive: true, force: true }).catch(() => undefined);
   }
-  if (timeout.aborted) throw new Error(`读取 ${preset.label} 模型列表超时。`);
-  if (!catalog.models.size) throw new Error(`未能读取 ${preset.label} 的模型列表。`);
+  const fail = (message: string): never => { console.warn(`[ai:cli] ${message}`); throw new Error(message); };
+  if (timeout.aborted) fail(`读取 ${preset.label} 模型列表超时。`);
+  if (!catalog.models.size) fail(`未能读取 ${preset.label} 的模型列表。`);
+  console.info(`[ai:cli] 已读取 ${preset.label} 模型列表（${catalog.models.size} 个）`);
   return catalog;
 }
 
@@ -156,9 +171,14 @@ function catalogFor(provider: AiCliProviderId, command = "", refresh = false): P
   const key = provider + "\n" + command;
   const cached = catalogs.get(key);
   if (cached && (!refresh || cached.expires === Infinity)) return cached.value;
-  const entry = { value: readCatalog(provider, command), expires: Infinity };
+  const label = aiProviderPreset(provider).label;
+  const entry = { value: withDeadline(readCatalog(provider, command), label), expires: Infinity };
   catalogs.set(key, entry);
-  entry.value.then(() => { entry.expires = Date.now() + 300_000; }, () => { entry.expires = Date.now() + 15_000; });
+  entry.value.then(() => { entry.expires = Date.now() + 300_000; }, error => {
+    entry.expires = Date.now() + 15_000;
+    const detail = error instanceof Error ? error.message : String(error);
+    console.warn(`[ai:cli] 读取 ${label} 模型目录未完成：${detail}`);
+  });
   return entry.value;
 }
 

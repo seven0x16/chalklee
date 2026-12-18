@@ -702,6 +702,19 @@ describe("settings window", () => {
     expect(container.querySelector(".settings-page-header p")?.textContent).toBe("模型已就绪。关闭设置，回到原稿点“用 ChalkLee AI 转换”即可开始。");
   });
 
+  it("shows a timeout error instead of an endless loader when AI settings never resolve", async () => {
+    vi.useFakeTimers();
+    try {
+      const chalkLee = { ...api(), listAiServices: vi.fn(() => new Promise<AiServicesView>(() => undefined)) };
+      Object.assign(window, { chalkLee });
+      act(() => root.render(<SettingsDialog workspaceRoot="/math" initialPage="ai" logoSrc="logo.svg" appearance={appearance()} onClose={vi.fn()} />));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(container.textContent).toContain("正在读取设置…");
+      await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+      expect(container.textContent).toContain("读取 ChalkLee AI 设置超时");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("closes once a model saved from the full form can convert, when settings opened to get something going", async () => {
     const empty: AiServicesView = { ...services, current: null, conversion: null, services: [] };
     const onReady = vi.fn();

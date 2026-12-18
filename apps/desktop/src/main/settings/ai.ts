@@ -11,7 +11,7 @@ import {
 import type { TaggingPreferences } from "../../shared/questionBank/taggingScope";
 import type { ImportCredentials } from "../conversion/model";
 import { REQUIREMENTS_MAX_LENGTH } from "../../shared/conversion/requirements";
-import { ASSISTANT_MAX_OUTPUT_TOKENS, effectiveThinking, modelThinking } from "../agent/modelThinking";
+import { ASSISTANT_MAX_OUTPUT_TOKENS, effectiveThinking, modelThinking, type ModelThinking } from "../agent/modelThinking";
 import { listCliModels } from "../agent/cli/models";
 import { isDeepSeekService, isZhipuCnService } from "../../shared/settings/addedServices";
 import { addCompanionOcr, selectOcrForConversionModel } from "./ocr";
@@ -150,11 +150,24 @@ function decryptKey(encrypted: string): string {
   catch { throw new Error("无法解密 API Key，请在设置中重新填写。"); }
 }
 
+const PANEL_THINKING_TIMEOUT_MS = 3_000;
+const PANEL_THINKING_FALLBACK: ModelThinking = { levels: ["off", "low", "medium", "high"] };
+
 /** The AI panel's thinking: what its current model accepts, and the level it will use. */
 async function panelThinking(settings: StoredSettings) {
   const { service, model } = chosenFor(settings, "assistant");
-  const thinking = service && model ? await modelThinking(service, model) : null;
-  return { thinking, reasoning: effectiveThinking(settings.reasoning ?? "default", thinking?.levels ?? []) };
+  let thinking: ModelThinking | null = null;
+  if (service && model) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<null>(resolve => {
+      timer = setTimeout(() => { console.warn("[ai:thinking] 当前模型能力探测超时，按默认档位继续。"); resolve(null); }, PANEL_THINKING_TIMEOUT_MS);
+      timer.unref();
+    });
+    try { thinking = await Promise.race([modelThinking(service, model), deadline]); }
+    finally { if (timer) clearTimeout(timer); }
+  }
+  const levels = thinking?.levels ?? PANEL_THINKING_FALLBACK.levels;
+  return { thinking, reasoning: effectiveThinking(settings.reasoning ?? "default", levels) };
 }
 
 /** The services and the models chosen, as the settings page shows them: without the keys. */
@@ -170,7 +183,7 @@ async function view(settings: StoredSettings): Promise<AiServicesView> {
     ...chosen(settings),
     conversionFallback: settings.conversionFallback === true,
     conversionRequirements: settings.conversionRequirements ?? "",
-    reasoning, reasoningLevels: ["default", ...thinking?.levels ?? []]
+    reasoning, reasoningLevels: ["default", ...thinking?.levels ?? PANEL_THINKING_FALLBACK.levels]
   };
 }
 

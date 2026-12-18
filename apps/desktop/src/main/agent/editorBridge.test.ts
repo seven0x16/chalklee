@@ -64,4 +64,10 @@ describe("agent editor bridge", () => {
     bridge.unregisterOwner("browser-a"); expect(await bridge.read("/paper.chalklee")).toHaveLength(1);
     bridge.close();
   });
+  it("reports its closed state for late IPC registrations", () => {
+    const bridge = new AgentEditorBridge();
+    expect(bridge.isClosed).toBe(false);
+    bridge.close();
+    expect(bridge.isClosed).toBe(true);
+  });
 });

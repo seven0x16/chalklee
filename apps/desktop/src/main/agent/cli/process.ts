@@ -102,35 +102,50 @@ export function runCliProcess(options: CliProcessOptions): Promise<CliProcessRes
     let stderr = "";
     let settled = false;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
-    const kill = () => {
-      if (child.exitCode !== null || child.signalCode !== null) return;
-      // The tool starts its own helpers (MCP clients, model servers); stop the whole group.
-      const signal = (name: NodeJS.Signals) => { try { if (!windows && child.pid) process.kill(-child.pid, name); else child.kill(name); } catch { child.kill(name); } };
-      signal("SIGTERM");
-      killTimer = setTimeout(() => signal("SIGKILL"), 2000);
-      killTimer.unref();
-    };
-    const onAbort = () => kill();
-    options.signal.addEventListener("abort", onAbort, { once: true });
-    child.once("error", error => {
-      if (settled) return;
-      settled = true;
-      options.signal.removeEventListener("abort", onAbort);
-      reject(error);
-    });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => { stderr = `${stderr}${chunk}`.slice(-20_000); });
-    createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", line => { if (line.trim()) options.onLine(line, child.stdin); });
-    child.once("close", code => {
+    let onAbort = () => undefined;
+    const finish = (result: CliProcessResult) => {
       if (settled) return;
       settled = true;
       if (killTimer) clearTimeout(killTimer);
       options.signal.removeEventListener("abort", onAbort);
-      resolve({ code, stderr, aborted: options.signal.aborted });
-    });
+      resolve(result);
+    };
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      if (killTimer) clearTimeout(killTimer);
+      options.signal.removeEventListener("abort", onAbort);
+      reject(error);
+    };
+    const kill = () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      if (windows) {
+        // npm .cmd shims leave node/harness grandchildren holding stdio; kill the whole tree.
+        const fallback = () => child.kill();
+        if (child.pid) execFile("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }, error => { if (error) fallback(); });
+        else fallback();
+        return;
+      }
+      // The tool starts its own helpers (MCP clients, model servers); stop the whole group.
+      const signal = (name: NodeJS.Signals) => { try { if (child.pid) process.kill(-child.pid, name); else child.kill(name); } catch { child.kill(name); } };
+      signal("SIGTERM");
+      killTimer = setTimeout(() => signal("SIGKILL"), 2000);
+      killTimer.unref();
+    };
+    onAbort = () => {
+      kill();
+      // A killed Windows shim can leave inherited stdio open; do not wait for `close`.
+      finish({ code: child.exitCode, stderr, aborted: true });
+    };
+    options.signal.addEventListener("abort", onAbort, { once: true });
+    child.once("error", fail);
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => { stderr = `${stderr}${chunk}`.slice(-20_000); });
+    createInterface({ input: child.stdout, crlfDelay: Infinity }).on("line", line => { if (line.trim()) options.onLine(line, child.stdin); });
+    child.once("close", code => finish({ code, stderr, aborted: options.signal.aborted }));
     child.stdin.on("error", () => undefined);
     if (options.keepStdinOpen) child.stdin.write(options.stdin);
     else child.stdin.end(options.stdin);
-    if (options.signal.aborted) kill();
+    if (options.signal.aborted) onAbort();
   });
 }
