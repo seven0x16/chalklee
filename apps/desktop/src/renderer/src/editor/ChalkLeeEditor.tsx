@@ -96,6 +96,9 @@ import { useChalkLeeBasketDrop } from "./basketDrop";
 import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
 import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity, type FigureHandOff } from "./figureRedraws";
 import { FigureBatch, FigureBatchList } from "./FigureBatch";
+import { ChalkLeeLineSteps } from "./ChalkLeeLineSteps";
+import { chalkLeeLineHeightAtCaret, chalkLeeLineHeightTransaction, chalkLeeLineStyleKeyAtCaret } from "./lineHeightSteps";
+import { chalkLeeStyleKeyLabel, chalkLeeStyleLookIn } from "./paragraphStyleEdits";
 import { FigureRedrawPanel } from "./FigureRedrawPanel";
 import { FigureHandOffContext, FigureHandOffOffer, figureHandOffText, type FigureHandOffApi } from "./FigureHandOff";
 import { ChalkLeeImageAssistantBindingContext, ChalkLeeQuestionAssistantBindingContext, chalkLeeRecognizableImage, QuestionAssistantContext, type QuestionAssistantAction } from "./questionAssistant";
@@ -1395,6 +1398,24 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     editor.view.dispatch(closeHistory(editor.state.tr));
     setEditorNotice(`已把所有标题 ${handHeading.level} 改成这样，可撤销`);
   }, [editor, handHeading]);
+  // 行距按键改的是光标所在的那一类段落：标题、正文或题目的某一部分，全文这类一起变。
+  const lineTargetKey = editor ? chalkLeeLineStyleKeyAtCaret(editor.state) : null;
+  const lineTargetHeight = editor && lineTargetKey ? chalkLeeStyleLookIn(editor.state, lineTargetKey).lineHeight ?? null : null;
+  const stepLineHeight = useCallback((direction: 1 | -1) => {
+    if (!editor || !lineTargetKey) { setEditorNotice("把光标放到要调行距的段落上：标题、正文或题目的某一部分"); return; }
+    const name = chalkLeeStyleKeyLabel(lineTargetKey);
+    // 跟随模板时从纸上真在画的行距走起，不拿标准值当起点，免得“增大”反而变小。
+    const shown = lineTargetHeight ?? chalkLeeLineHeightAtCaret(editor.view);
+    const change = chalkLeeLineHeightTransaction(editor.state, lineTargetKey, direction, shown);
+    if (!change) {
+      setEditorNotice(`「${name}」的行距已经在${direction > 0 ? "最大" : "最小"}值${lineTargetHeight == null ? "" : ` ${lineTargetHeight} 倍`}，不能再${direction > 0 ? "增大" : "减小"}了`);
+      return;
+    }
+    // 一次按键是一步：撤销退回原来的行距，全文这一类一起回去。
+    editor.view.dispatch(closeHistory(change.transaction));
+    editor.view.dispatch(closeHistory(editor.state.tr));
+    setEditorNotice(`已把「${name}」的行距设为 ${change.lineHeight} 倍，全文这一类一起变，可撤销`);
+  }, [editor, lineTargetKey, lineTargetHeight]);
   // The document's whole look: its layout, chosen in document properties.
   const currentDocument = useCallback(() => ({ ...archiveRef.current.document, content: sanitizeChalkLeeEditorJson(editor!.getJSON()) as ChalkLeeRootNode }), [editor]);
   const previewLayout = useCallback((chosen: ChalkLeeLayout | null, previous?: ChalkLeeLayout) => {
@@ -4738,7 +4759,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-block-style-group">
           <i className="chalklee-toolbar-separator" data-toolbar-sep="blockStyle" />
-          {toolbarSlot("blockStyle", (
+          {toolbarSlot("blockStyle", (<>
             <AppSelect
               className="chalklee-block-style-select"
               label="段落类型"
@@ -4767,7 +4788,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 ...handHeading ? [{ value: HEADING_LOOK_EVERYWHERE, label: `所有标题 ${handHeading.level} 都改成这样`, group: "", action: true }] : []
               ]}
             />
-          ))}
+            <ChalkLeeLineSteps target={lineTargetKey} lineHeight={lineTargetHeight} onStep={stepLineHeight} />
+          </>))}
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-font-family-group">
           <i className="chalklee-toolbar-separator" data-toolbar-sep="fontFamily" />
