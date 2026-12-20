@@ -101,6 +101,7 @@ import { applyTheme, getThemeColorOption, getThemeVariant, getThemedLogoSource, 
 import type { ThemeColor, ThemeMode } from "../theme/themes";
 import type { FigureActivity } from "../editor/figureRedraws";
 import { onFigureBackground } from "../editor/figureBackground";
+import { askChalkLeeSaveAsTemplate } from "../editor/templateCommands";
 import { type WorkspacePlace, type OpenTab, type TabContent, type RecentDocument, type ActivePreviewRuntime, DEFAULT_PREVIEW_STATE, BLANK_TAB_ID, createTab, isSavedTab, withoutDocumentExtension, updateWorkspaceFile } from "./tabs";
 import { SESSION_KEY, EXPANDED_KEY, FAVORITES_EXPANDED_KEY, FAVORITES_OPEN_KEY, RECENT_DOCUMENTS_KEY, SIDEBAR_WIDTHS_KEY, MAX_RECENT_DOCUMENTS, loadSession, loadRecentDocuments, loadSidebarWidths, loadExpanded } from "./session";
 import { readWorkspaceListing } from "../../../shared/workspaceListing";
@@ -3638,7 +3639,9 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
         const release = await prepareWorkspaceEditors(path, true);
         release();
         return (await window.chalkLee.readDocument(path)).data;
-      }
+      },
+      // The document's look lives in its editor: open it there and ask, rather than reading the file here.
+      onSaveAsTemplate: file => { openFile(file); askChalkLeeSaveAsTemplate(file.path); }
     },
     onOpen: (file, newTab) => { void openFileInCurrentTab(file, newTab); },
     onCreate: startTreeCreation,

@@ -13,7 +13,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, Save, X } from "lucide-react";
 import { DatabaseSearch } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -97,6 +97,8 @@ import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
 import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity, type FigureHandOff } from "./figureRedraws";
 import { FigureBatch, FigureBatchList } from "./FigureBatch";
 import { ChalkLeeLineSteps } from "./ChalkLeeLineSteps";
+import { ChalkLeeSaveTemplateDialog } from "./ChalkLeeSaveTemplate";
+import { CHALKLEE_SAVE_AS_TEMPLATE_EVENT, takeChalkLeeSaveAsTemplateRequest } from "./templateCommands";
 import { chalkLeeLineHeightAtCaret, chalkLeeLineHeightTransaction, chalkLeeLineStyleKeyAtCaret } from "./lineHeightSteps";
 import { chalkLeeStyleKeyLabel, chalkLeeStyleLookIn } from "./paragraphStyleEdits";
 import { FigureRedrawPanel } from "./FigureRedrawPanel";
@@ -560,6 +562,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [caretPlaced, setCaretPlaced] = useState(initialDormantView?.caretPlaced ?? false);
   const [contentRevision, setContentRevision] = useState(0);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
+  // 另存为模板：文档现在的样子（以及连内容的样子），等老师起个名字。
+  const [saveTemplateLayout, setSaveTemplateLayout] = useState<{ layout: ChalkLeeLayout; withContent: ChalkLeeLayout } | null>(null);
   const [tableSizePicking, setTableSizePicking] = useState(false);
   useEffect(() => { if (!insertMenuOpen) setTableSizePicking(false); }, [insertMenuOpen]);
   // Opened with the mouse, the menu leaves focus in the paper so the caret stays visible where the content goes;
@@ -1448,6 +1452,30 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
     if (design?.name === name) return;
     editor.view.dispatch(editor.state.tr.setDocAttribute("runtimeDesign", { css: "", ...design, name }).setMeta("addToHistory", false));
   }, [editor]);
+  // 「另存为模板」从文件树右键和工具栏叫进来时，这份文档现在长什么样只有编辑器知道，所以由它把样子交给对话框；
+  // 存下之后文档就按这套模板走（只是名字，不是一次可撤销的编辑）。样张本身是模板，不再另存。
+  const openSaveTemplate = useCallback(() => {
+    const current = archiveRef.current.document;
+    const name = chalkLeeCurrentLayoutName(current) ?? "";
+    setSaveTemplateLayout({
+      layout: chalkLeeLayoutFromDocument(current, name),
+      // 连段落一起存的那一份：新建文档照它摆好。
+      withContent: chalkLeeLayoutFromDocument(current, name, { keepContent: true })
+    });
+  }, []);
+  useEffect(() => {
+    if (!editor || isSample) return;
+    const ask = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string | null }>).detail?.path;
+      // 指名的那一份由它自己答；没指名的只让眼下这份答，别的标签页里不弹。
+      if (path ? path !== filePath : !active) return;
+      openSaveTemplate();
+    };
+    window.addEventListener(CHALKLEE_SAVE_AS_TEMPLATE_EVENT, ask);
+    // 文件树右键叫的那一份是刚打开的：编辑器起来后自己来取，不然这一声就落空了。
+    if (takeChalkLeeSaveAsTemplateRequest(filePath)) openSaveTemplate();
+    return () => window.removeEventListener(CHALKLEE_SAVE_AS_TEMPLATE_EVENT, ask);
+  }, [editor, isSample, active, filePath, openSaveTemplate]);
   // Editing the template this document goes by, unchanged, from its own properties: the document follows what the
   // template becomes when it is saved, as one undoable step, and the sample's notice names it. A document changed
   // since keeps its own look, as do other documents in the template until it is chosen again.
@@ -4789,6 +4817,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               ]}
             />
             <ChalkLeeLineSteps target={lineTargetKey} lineHeight={lineTargetHeight} onStep={stepLineHeight} />
+            <ToolbarButton label="另存为模板" active={Boolean(saveTemplateLayout)} disabled={!editor} onClick={openSaveTemplate}><Save size={15} /></ToolbarButton>
           </>))}
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-font-family-group">
@@ -5182,6 +5211,13 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}
       {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
+      {editor && saveTemplateLayout ? <ChalkLeeSaveTemplateDialog layout={saveTemplateLayout.layout} contentLayout={saveTemplateLayout.withContent}
+        onSaved={name => {
+          setSaveTemplateLayout(null);
+          adoptLayoutName(name);
+          setEditorNotice(`已存为我的模板“${name}”，以后新建文档或换模板时能选它`);
+        }}
+        onClose={() => setSaveTemplateLayout(null)} /> : null}
       </div>
       {editor && figureRedraws && active ? <FigureBatchList editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
       {recognitionSuggestion ? (
