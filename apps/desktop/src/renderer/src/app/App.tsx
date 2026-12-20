@@ -2,7 +2,7 @@ import { AlertCircle, ChevronDown, CircleCheck, FilePlus2, ListPlus, Plus, FileT
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useChalkLeeChineseFont, useChalkLeeLatinFont } from "../editor/latinFont";
 import { flushSync } from "react-dom";
-import { chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument } from "@chalklee/format";
+import { CHALKLEE_QUESTION_CATEGORIES, chalkLeeQuestionNumberName, createChalkLeeArchive, openChalkLeeArchiveForEditing, type ChalkLeeDocument, type ChalkLeeQuestionCategory } from "@chalklee/format";
 import type { WorkspaceDirectoryNode, WorkspaceFileNode, WorkspaceNode, WorkspaceSnapshot, WorkspaceFileClipboard, WorkspaceFileMutation, WorkspaceCombineResult, WriteDocumentResult, DesktopDocumentOpenRequest, RecentWorkspace } from "../../../shared/contracts";
 import { IconTooltipLayer } from "../ui/IconTooltipLayer";
 import { DocumentFileIcon } from "../ui/DocumentFileIcon";
@@ -17,7 +17,7 @@ import { QuestionLibraryInspector } from "../questionBank/QuestionLibraryInspect
 import { hasQuestionCardEdit } from "../questionBank/questionCardEdits";
 import { basketItemKey, knowledgeBasketItems, questionBankHighlight, questionLocationOf, replaceQuestionLabel, type QuestionBankHighlight, type QuestionReplaceTarget } from "../questionBank/questionPresentation";
 import { joinBasketGroupParts } from "../questionBank/basketGroupParts";
-import { QuestionPickContext, addPicked, knowledgePickKey, pickItemKey, pickKey, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
+import { QuestionPickContext, addPicked, invertPicked, knowledgePickKey, pickItemKey, pickKey, removePicked, togglePicked, type PickedItem, type PickedKnowledge, type PickedQuestion, type QuestionPickControls } from "../questionBank/questionPicks";
 import { QuestionPickBar } from "../questionBank/QuestionPickBar";
 import { QuestionRemovalContext, removalChangeText, useQuestionRemovals } from "../questionBank/questionRemoval";
 import type { QuestionBasketInsertTarget } from "../questionBank/QuestionBasketPanel";
@@ -3940,6 +3940,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       const rest = paperPickable.filter(question => !pickedKeys.has(pickKey(activeTab!.file.path, question.id)));
       return rest.length ? { count: rest.length, title: `选择本文档的全部 ${paperPickable.length} 题` } : null;
     })();
+  // 反选: the questions listed in the library, or the open paper's, trade places with the ticks.
+  const invertible = libraryPlace ? libraryItems?.length ?? 0 : paperPickable.length;
   const pickInsertInto = questionInsertTarget.title && activeTab
     && (!pickedKnowledgeCount || Boolean(viewerController?.insertBasket))
     && questionPicks.some(item => item.path !== activeTab.file.path) ? questionInsertTarget.title : null;
@@ -3993,15 +3995,54 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
       if (await questionRemovals.set(picks, !pickRestores)) setQuestionPicks([]);
     } finally { setPickBusy(false); }
   }
+  /** 反选 in the library works per card: the copies of a question tick and untick together, as its tick box does. */
+  function invertPicks() {
+    if (libraryPlace) {
+      const items = libraryItems ?? [];
+      setQuestionPicks(current => {
+        const ticked = new Set(current.map(pick => pickKey(pick.path, pick.questionId)));
+        const listed = new Set(items.flatMap(libraryCopyKeys));
+        const kept = current.filter(pick => !listed.has(pickKey(pick.path, pick.questionId)));
+        return [...kept, ...items.filter(item => !libraryCopyKeys(item).some(key => ticked.has(key))).map(libraryPick)];
+      });
+      return;
+    }
+    if (!activeTab) return;
+    const path = activeTab.file.path, document = withoutDocumentExtension(activeTab.file.name);
+    const candidates: PickedQuestion[] = paperPickable.map(question => ({ path, questionId: question.id, label: question.label, document }));
+    setQuestionPicks(current => invertPicked(current, candidates));
+  }
+  /** 题类 for every ticked question at once: each copy is written on its own, so a paper's 例题 stays 例题. */
+  async function setPickedCategory(category: ChalkLeeQuestionCategory | null) {
+    const picks = questionPicks;
+    if (!picks.length || pickBusy) return;
+    setPickBusy(true);
+    const failed: string[] = [];
+    try {
+      for (const pick of picks) {
+        try { await window.chalkLee.updateQuestionAttributes(pick.path, pick.questionId, { category }); }
+        catch { failed.push(pick.label || pick.questionId); }
+      }
+      const name = category ? CHALKLEE_QUESTION_CATEGORIES.find(item => item.id === category)?.name : null;
+      const done = picks.length - failed.length;
+      notify(failed.length
+        ? `已给 ${done} 题设题类，${failed.length} 题未能设置：${failed.slice(0, 3).join("、")}${failed.length > 3 ? "…" : ""}`
+        : name ? `已把 ${done} 题设为${name}` : `已取消 ${done} 题的题类`);
+    } finally { setPickBusy(false); }
+  }
   const pickBar = picksShown ? (
     <QuestionPickBar
       count={questionPicks.length}
       knowledgeCount={pickedKnowledgeCount}
       documents={pickedDocumentCount}
       pickAll={pickAll}
+      invertible={invertible}
+      pickScope={libraryPlace ? "library" : "paper"}
       insertInto={pickInsertInto}
       removal={pickRemoval}
       busy={pickBusy || insertingQuestions}
+      onInvert={invertPicks}
+      onCategory={category => void setPickedCategory(category)}
       onPickAll={() => {
         if (libraryPlace) {
           if (library.kind === "knowledge") pickLibraryKnowledge(libraryKnowledgeItems ?? []);
