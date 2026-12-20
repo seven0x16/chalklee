@@ -54,6 +54,13 @@ export interface AiCliPreset {
   pictures?: true;
 }
 
+/** A command-line tool found on this computer, to offer it when adding a configuration. */
+export interface AiCliInstallation {
+  provider: AiCliProviderId;
+  /** The executable found, with the folder it sits in. */
+  program: string;
+}
+
 export const AI_API_STYLES: readonly { value: AiApiStyle; label: string; hint: string }[] = [
   { value: "openai-completions", label: "Chat Completions", hint: "/chat/completions，大多数兼容服务使用" },
   { value: "openai-responses", label: "Responses", hint: "/responses" },

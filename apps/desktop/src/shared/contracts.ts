@@ -1,6 +1,6 @@
 import type { WorkspaceListing } from "./workspaceListing";
 import type { AiSettings, ImportHistory, ImportProgress, ImportResult, PreparedImport } from "./conversion/types";
-import type { AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
+import type { AiCliInstallation, AiReasoning, AiServiceDraft, AiServicesView, AiServiceTestResult } from "./settings/aiProviders";
 import type { SearchConfigDraft, SearchSettingsView, SearchConnectionTest } from "./settings/webSearch";
 import type { OcrConfigDraft, OcrConnectionTest, OcrKeyField, OcrSettingsView, OcrSwitched } from "./settings/ocr";
 import type { AboutInfo, AppUpdateState, McpSettingsView } from "./settings/app";
@@ -351,6 +351,8 @@ export interface ChalkLeeDesktopApi {
   setAiReasoning(level: AiReasoning): Promise<AiServicesView>;
   testAiService(draft: AiServiceDraft): Promise<AiServiceTestResult>;
   listAiModels(draft: AiServiceDraft): Promise<string[]>;
+  /** Command-line tools found on this computer, to offer when adding a configuration. */
+  detectAiClis(): Promise<AiCliInstallation[]>;
   getMcpSettings(): Promise<McpSettingsView>;
   setMcpEnabled(enabled: boolean): Promise<McpSettingsView>;
   /** Whether closing the window hides it in the notification area rather than quitting. */

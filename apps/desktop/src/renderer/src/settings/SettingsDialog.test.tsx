@@ -2,7 +2,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AiServiceDraft, AiServicesView } from "../../../shared/settings/aiProviders";
+import type { AiCliInstallation, AiServiceDraft, AiServicesView } from "../../../shared/settings/aiProviders";
 import type { TaggingChange, TaggingPreferences } from "../../../shared/questionBank/taggingScope";
 import type { AppUpdateState } from "../../../shared/settings/app";
 import { activeChoice } from "../../../shared/settings/addedServices";
@@ -101,6 +101,7 @@ const api = (deepSeek = false) => ({
   updateQuestionTagging: vi.fn(async (change: TaggingChange, _root: string): Promise<TaggingPreferences> => ({ onlyExisting: false, presets: [], ...change })),
   setConversionRequirements: vi.fn(async (text: string) => ({ ...services, conversionRequirements: text.trim() })),
   listAiModels: vi.fn(async () => [] as string[]),
+  detectAiClis: vi.fn(async (): Promise<AiCliInstallation[]> => []),
   revealAiKey: vi.fn(async () => "sk-saved-123"),
   readText: vi.fn(async () => ""),
   ...addedServices(deepSeek)
@@ -1245,6 +1246,33 @@ describe("settings window", () => {
     expect(input().value).toBe(label);
     await menu("ai-model");
     expect(menuOptions().find(item => item.getAttribute("aria-selected") === "true")?.textContent).toBe(label);
+  });
+
+  it("offers command-line tools detected on this computer when adding a configuration", async () => {
+    const { chalkLee } = await mount();
+    chalkLee.detectAiClis.mockResolvedValueOnce([
+      { provider: "claude-code", program: "/opt/tools/claude" },
+      { provider: "qoder", program: "C:\\tools\\qoderclicn.cmd" }
+    ]);
+    await addFromMenu();
+
+    const row = container.querySelector('[data-setting-id="ai-detected-clis"]')!;
+    const choices = Array.from(row.querySelectorAll("button"));
+    expect(choices.map(item => item.textContent)).toEqual(["Claude Code CLI/opt/tools/claude", "Qoder CLIC:\\tools\\qoderclicn.cmd"]);
+    expect(choices.map(item => item.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+
+    // The provider menu points out the tools it found.
+    const labeled = await menu("ai-provider");
+    expect(labeled.filter(item => item.includes("已检测到"))).toHaveLength(2);
+    await click(trigger("ai-provider"));
+
+    // Picking one sets its provider and fills where it is installed.
+    await click(choices[1]);
+    expect(choices[1].getAttribute("aria-pressed")).toBe("true");
+    expect(trigger("ai-provider").textContent).toContain("Qoder CLI");
+    expect(container.querySelector<HTMLInputElement>('[data-setting-id="ai-command"] input')!.value).toBe("C:\\tools\\qoderclicn.cmd");
+    await click(button("保存"));
+    expect(chalkLee.saveAiService).toHaveBeenCalledWith(expect.objectContaining({ provider: "qoder", command: "C:\\tools\\qoderclicn.cmd" }));
   });
 
   it("keeps a typed model when the configured CodeBuddy cannot return its list", async () => {
