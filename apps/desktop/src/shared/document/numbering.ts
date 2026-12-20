@@ -43,6 +43,15 @@ export function chalkLeeSequentialNumbersAsAuto(original: ChalkLeeDocument): Cha
   };
 }
 
+/**
+ * A question's number once `category` is set for it: a manual number written by hand gives way to the category's
+ * own counting (例1, 练习1, 作业1), as Ctrl+F12 clears it; without a category, or with any other
+ * kind of number, it stays as it is. Returns the same number when nothing changes.
+ */
+export function chalkLeeCategoryNumber<T>(number: T, category: unknown): T {
+  return category && (number as { mode?: string } | null | undefined)?.mode === "fixed" ? { mode: "auto" } as T : number;
+}
+
 type BoxedNode = { type?: string; attrs?: Record<string, unknown>; content?: BoxedNode[] };
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createEmptyChalkLeeDocument } from "./newDocument";
-import { chalkLeeFixedNumberRunChanges, chalkLeeFixedNumberRunsAfterEdit, chalkLeeQuestionNumbers, chalkLeeSequentialNumbersAsAuto } from "./numbering";
+import { chalkLeeCategoryNumber, chalkLeeFixedNumberRunChanges, chalkLeeFixedNumberRunsAfterEdit, chalkLeeQuestionNumbers, chalkLeeSequentialNumbersAsAuto } from "./numbering";
 
 const question = (id: string, number: unknown) => ({ type: "question", attrs: { id, number }, content: [] });
 function paper(...numbers: unknown[]) {
@@ -128,5 +128,13 @@ describe("a question category's own numbers", () => {
   it("counts what is inside a box with the rest", () => {
     const boxed = { type: "box", attrs: { id: "box" }, content: [counted("a", "homework"), counted("b", "homework")] };
     expect([...chalkLeeQuestionNumbers([boxed, counted("c", "homework")], undefined).categories]).toEqual([["a", 1], ["b", 2], ["c", 3]]);
+  });
+
+  it("lets the category name a question whose number was written by hand", () => {
+    expect(chalkLeeCategoryNumber({ mode: "fixed", label: "例1" }, "practice")).toEqual({ mode: "auto" });
+    expect(chalkLeeCategoryNumber({ mode: "fixed", label: "3" }, null)).toEqual({ mode: "fixed", label: "3" });
+    const auto = { mode: "auto" };
+    expect(chalkLeeCategoryNumber(auto, "practice")).toBe(auto);
+    expect(chalkLeeCategoryNumber({ mode: "none" }, "example")).toEqual({ mode: "none" });
   });
 });

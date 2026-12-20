@@ -70,6 +70,16 @@ describe("空格+1/2/3 设题类", () => {
     const settled = EditorState.create({ schema, doc: transaction.doc, selection: state.selection });
     expect(chalkLeeQuestionCategoryTransaction(settled, "practice")).toBeNull();
   });
+
+  it("clears a manual number so the new category names the question, as 例1 becomes 练习1", () => {
+    const fixed = schema.nodes.question.create({ id: "fixed", number: { mode: "fixed", label: "例1" }, category: "example" },
+      schema.nodes.questionStem.create({ id: "fixed_stem" }, schema.nodes.paragraph.create({ id: "fixed_text" }, schema.text("甲"))));
+    const doc = schema.nodes.doc.create(null, [fixed]);
+    const selected = findNodeById(doc, "fixed_text")!;
+    const state = EditorState.create({ schema, doc, selection: TextSelection.create(doc, selected.position + 1) });
+    const transaction = chalkLeeQuestionCategoryTransaction(state, "practice")!;
+    expect(transaction.doc.child(0).attrs).toMatchObject({ category: "practice", number: { mode: "auto" } });
+  });
 });
 
 function question(id: string, stem: string): ProseMirrorNode {

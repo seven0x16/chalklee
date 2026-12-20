@@ -1874,8 +1874,9 @@ export function questionAttributesOf(values: QuestionAttributeValues, patch: Que
   return Object.fromEntries((Object.keys(patch) as Array<keyof QuestionAttributePatch>).map(key => [key, values[key]]));
 }
 
-/** One copy's attributes before and after a library edit, so the edit can be put back. */
-export interface QuestionAttributeChange { path: string; questionId: string; before: QuestionAttributePatch; after: QuestionAttributePatch }
+/** One copy's attributes before and after a library edit, so the edit can be put back. A manual number the edit
+ * cleared so the category could name the question is kept with it, to be written back with the attributes. */
+export interface QuestionAttributeChange { path: string; questionId: string; before: QuestionAttributePatch; after: QuestionAttributePatch; beforeNumber?: { mode: "fixed"; label: string } }
 
 /** A library edit saved: the papers it changed, an undo when it changed more than one, and papers a failure left out. */
 export interface QuestionAttributeSaveResult { papers: number; undoId: string | null; failed: string[]; error: string | null }

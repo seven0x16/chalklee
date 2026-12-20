@@ -132,6 +132,14 @@ describe("题类一次设好", () => {
     expect(chalkLeeCategoryBulkTransaction(stateOf(after), "practice")).toBeNull();
   });
 
+  it("clears a manual number so the category it is given names the question", () => {
+    const manual = schema.nodes.question.create({ id: "m", number: { mode: "fixed", label: "3" } },
+      schema.nodes.questionStem.create({ id: "m_stem" }, text("m_body", "第 m 题")));
+    const before = stateOf(doc([manual]));
+    const after = before.apply(chalkLeeCategoryBulkTransaction(before, "practice")!).doc;
+    expect(after.child(0).attrs).toMatchObject({ category: "practice", number: { mode: "auto" } });
+  });
+
   it("leaves a group's subquestions to the group", () => {
     const document = doc([
       schema.nodes.questionGroup.create({ id: "g", number: { mode: "auto" } }, [

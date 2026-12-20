@@ -1,6 +1,7 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { CHALKLEE_QUESTION_CATEGORIES, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { chalkLeeCategoryNumber } from "../../../shared/document/numbering";
 
 /**
  * What one paragraph of the paper is, written as the 段落类型 menu writes it. A paragraph's type is what the paper
@@ -184,7 +185,7 @@ export function chalkLeeCategoryBulkTransaction(state: EditorState, category: Ch
   const transaction = state.tr;
   for (const position of positions.sort((left, right) => right - left)) {
     const node = transaction.doc.nodeAt(position);
-    if (node) transaction.setNodeMarkup(position, undefined, { ...node.attrs, category });
+    if (node) transaction.setNodeMarkup(position, undefined, { ...node.attrs, category, number: chalkLeeCategoryNumber(node.attrs.number, category) });
   }
   return transaction.docChanged ? transaction : null;
 }

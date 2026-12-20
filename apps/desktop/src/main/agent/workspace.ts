@@ -5,9 +5,9 @@ import { lstat, readdir, readFile, realpath, rm, rmdir, writeFile } from "node:f
 import path from "node:path";
 import JSZip from "jszip";
 import { parseWord, type WordBlock } from "@chalklee/word";
-import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput, type ChalkLeeManifest } from "@chalklee/format";
+import { CHALKLEE_FORMAT_VERSION, CHALKLEE_MEDIA_TYPE, chalkLeeOwnAppearanceItems, chalkLeeQuestionNumberName, chalkLeeUsedAssets, chalkLeePageDecorationArea, chalkLeePageSize, createChalkLeeArchive, normalizeChalkLeeDocument, readChalkLeeArchive, readChalkLeeArchiveMetadata, validateChalkLeeSemantics, type ChalkLeeArchiveAssetInput, type ChalkLeeManifest, type ChalkLeeQuestionNumber } from "@chalklee/format";
 import { assertImportDocument, regenerateImportIds, validatedImportArchive } from "../../shared/conversion/importDocument";
-import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit } from "../../shared/agent/editing";
+import { agentDocumentRevision, agentReadableContent, agentQuestionInventory, agentQuestionPictures, patchAgentQuestions, type AgentTextSnapshot, type AgentEditorSnapshot, type AgentQuestionEdit, type AgentQuestionPatch } from "../../shared/agent/editing";
 import type { AgentEditorBridge } from "./editorBridge";
 import type { ChalkLeeBlockNode, ChalkLeeDocument } from "@chalklee/format";
 import { AGENT_DESIGN_GUIDE, patchAgentDesign, type AgentDesignPatch } from "../../shared/agent/design";
@@ -668,9 +668,14 @@ export class AgentWorkspaceService {
       const current = questionAttributeValues(node.attrs);
       const patch = questionCopyPatch(edit, current);
       if (!Object.keys(patch).length) return document;
-      const patched = patchAgentQuestions(document, [{ questionId: edit.questionId, patch: { attrs: patch } }]);
+      // Setting a 题类 lets it name the question's number (例1, 练习1); a manual number written by hand yields to it,
+      // as clearing manual numbers does in the editor, and is kept to put back with the attributes.
+      const number = node.attrs.number as ChalkLeeQuestionNumber | null | undefined;
+      const cleared = Boolean(patch.category) && number?.mode === "fixed" ? { mode: "fixed" as const, label: String(number.label ?? "") } : undefined;
+      const attrs: AgentQuestionPatch["attrs"] = { ...patch, ...(cleared ? { number: { mode: "auto" as const } } : {}) };
+      const patched = patchAgentQuestions(document, [{ questionId: edit.questionId, patch: { attrs } }]);
       const after = agentQuestionInventory(patched).find(question => question.id === edit.questionId)!.node;
-      found.change = { questionId: edit.questionId, before: questionAttributesOf(current, patch), after: questionAttributesOf(questionAttributeValues(after.attrs), patch) };
+      found.change = { questionId: edit.questionId, before: questionAttributesOf(current, patch), after: questionAttributesOf(questionAttributeValues(after.attrs), patch), ...(cleared ? { beforeNumber: cleared } : {}) };
       return patched;
     }, [edit.questionId]);
     return result.saved && found.change ? { ...found.change, path: result.path } : null;
@@ -681,7 +686,12 @@ export class AgentWorkspaceService {
     const result = await this.updateDocument(change.path, undefined, document => {
       const node = agentQuestionInventory(document).find(question => question.id === change.questionId)?.node;
       if (!node || JSON.stringify(questionAttributesOf(questionAttributeValues(node.attrs), change.after)) !== JSON.stringify(change.after)) { left.kept = true; return document; }
-      return patchAgentQuestions(document, [{ questionId: change.questionId, patch: { attrs: change.before } }]);
+      const restored = patchAgentQuestions(document, [{ questionId: change.questionId, patch: { attrs: change.before } }]);
+      // The manual number the edit cleared comes back too, unless the teacher has given the question a number since.
+      const number = node.attrs.number as ChalkLeeQuestionNumber | null | undefined;
+      return change.beforeNumber && (!number || number.mode === "auto")
+        ? patchAgentQuestions(restored, [{ questionId: change.questionId, patch: { attrs: { number: change.beforeNumber } } }])
+        : restored;
     }, [change.questionId]);
     return { ...result, kept: left.kept };
   }

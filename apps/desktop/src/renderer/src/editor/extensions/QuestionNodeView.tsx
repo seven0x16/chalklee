@@ -31,6 +31,7 @@ import { CHALKLEE_QUESTION_NOTE_OPEN_EVENT, ChalkLeeQuestionNote } from "../Chal
 import { CHALKLEE_ANSWER_SPACE_SHOW_EVENT, chalkLeeAddAnswerSpaceTransaction, chalkLeeQuestionOffersAnswerSpace } from "../answerSpaceInsert";
 import { AppSelect } from "../../ui/AppSelect";
 import type { QuestionTypeRole } from "../../../../shared/questionBank/questionTypes";
+import { chalkLeeCategoryNumber } from "../../../../shared/document/numbering";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarkOf } from "../questionTypeMarks";
 import { chalkLeeQuestionTypeChoice, type ChalkLeeQuestionTypeChoice } from "../questionTypeChoice";
 import { ChalkLeeQuestionTags } from "../ChalkLeeQuestionTags";
@@ -634,7 +635,11 @@ export function ChalkLeeQuestionProperties({ editor, context, typeCourse = null,
     node={chalkLeeQuestionWithSolutions(editor.state.doc, context.node)}
     isGroup={isGroup}
     questionType={questionType}
-    onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, ...attributes })))}
+    // Setting a 题类 lets it name the question's number (例1, 练习1): a manual number written by hand is cleared with it.
+    onChange={attributes => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, {
+      ...node.attrs, ...attributes,
+      ...("category" in attributes ? { number: chalkLeeCategoryNumber(node.attrs.number, attributes.category) } : {})
+    })))}
     onTypeChange={typeName => withQuestion((position, node) => editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, typeName })))}
     // Subquestions share their group's citation, year and grade.
     paperCitation={paperContext?.citation}

@@ -3,6 +3,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { CHALKLEE_QUESTION_CATEGORIES, type ChalkLeeQuestionCategory } from "@chalklee/format";
+import { chalkLeeCategoryNumber } from "../../../shared/document/numbering";
 import { dispatchChalkLeeFreeAuthoringStatus } from "./extensions/authoringShared";
 import { isChalkLeeOptionMarkerSpaceKey } from "./extensions/optionMarkers";
 
@@ -38,8 +39,10 @@ export function chalkLeeQuestionCategoryTransaction(state: EditorState, category
   const transaction = state.tr;
   for (const position of [...targets].reverse()) {
     const node = transaction.doc.nodeAt(position);
-    if (!node || !isQuestion(node) || node.attrs.category === category) continue;
-    transaction.setNodeMarkup(position, undefined, { ...node.attrs, category });
+    if (!node || !isQuestion(node)) continue;
+    const number = chalkLeeCategoryNumber(node.attrs.number, category);
+    if (node.attrs.category === category && number === node.attrs.number) continue;
+    transaction.setNodeMarkup(position, undefined, { ...node.attrs, category, number });
   }
   return transaction.docChanged ? transaction : null;
 }
