@@ -84,7 +84,9 @@ import type { ImportFollowUpItem } from "../../../shared/conversion/types";
 import type { MarkdownConversion } from "../markdown/MarkdownToolbar";
 import { conversionBatchEndedText, conversionBatchInstruction, conversionBatchSummary, conversionFollowUp, conversionFollowUpText, conversionForFile, conversionIsActive, conversionNoticeDismissed, conversionOpenTarget, conversionStoppedByService, conversionSwitchedText, conversionUnfinished, draftOpening, type ConversionPartRequest, type ConversionTask, type StartConversionRequest, followUpPlacesLeft } from "../../../shared/conversion/tasks";
 import { createEmptyChalkLeeDocument } from "../editor/editing";
-import type { ChalkLeeLayout } from "../../../shared/document/layouts";
+import { createChalkLeeDocumentFromLayout } from "../../../shared/document/newDocument";
+import { ChalkLeeNewDocumentDialog } from "../workspace/ChalkLeeNewDocumentDialog";
+import { CHALKLEE_BUILTIN_LAYOUTS, type ChalkLeeLayout } from "../../../shared/document/layouts";
 import { chalkLeeLayoutSampleDocument, chalkLeeSampleBoxKeywords } from "../../../shared/document/layoutSample";
 import { LAYOUT_SAMPLE_PREFIX, LayoutSampleContext, layoutSampleTabName, type ChalkLeeLayoutSample } from "../editor/layoutSampleTab";
 import { activeChalkLeeInspectorTarget, chalkLeeSelectionMade, chalkLeeSubjectTab, ChalkLeeInspectorContext, ChalkLeePropertiesToggleContext, updateChalkLeeInspectorTarget, type ChalkLeeInspectorPage, type ChalkLeeInspectorTab, type ChalkLeeInspectorTarget } from "../editor/inspectorContext";
@@ -1561,6 +1563,25 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     await mutateTreeEntry(clipboard.path, clipboard.operation === "copy", () => window.chalkLee.pasteWorkspaceEntry(directoryPath));
   }
 
+  // 新建 ChalkLee 先挑模板：老师自己有模板才问这一步，挑到的整套样子就是新文档的开场（带内容的连骨架一起）。
+  const [newDocumentPick, setNewDocumentPick] = useState<{ name: string; layouts: ChalkLeeLayout[] } | null>(null);
+  const newDocumentPickRef = useRef<((chosen: ChalkLeeLayout | null | "cancel") => void) | null>(null);
+  /** `null` 是不用模板的标准外观，“cancel” 是老师不改主意、也不建这份文件。 */
+  async function chooseNewDocumentTemplate(name: string): Promise<ChalkLeeLayout | null | "cancel"> {
+    // `listLayouts` holds only the templates the teacher saved; the ones the app ships are offered beside them.
+    let saved: ChalkLeeLayout[];
+    try { saved = await window.chalkLee.listLayouts(); } catch { saved = []; }
+    const layouts = [...CHALKLEE_BUILTIN_LAYOUTS, ...saved];
+    if (!layouts.length) return null;
+    return new Promise(resolve => { newDocumentPickRef.current = resolve; setNewDocumentPick({ name, layouts }); });
+  }
+  function settleNewDocumentPick(chosen: ChalkLeeLayout | null | "cancel") {
+    setNewDocumentPick(null);
+    const resolve = newDocumentPickRef.current;
+    newDocumentPickRef.current = null;
+    resolve?.(chosen);
+  }
+
   async function createTreeEntry(name: string) {
     if (!workspace || !treeCreation || creatingEntryRef.current) return;
     const creation = treeCreation;
@@ -1570,7 +1591,10 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     try {
       let entry: WorkspaceNode;
       if (creation.kind === "chalklee") {
-        const document = createEmptyChalkLeeDocument(name.replace(/\.chalklee$/i, ""));
+        const template = await chooseNewDocumentTemplate(name);
+        if (template === "cancel") return;
+        const title = name.replace(/\.chalklee$/i, "");
+        const document = template ? createChalkLeeDocumentFromLayout(template, title) : createEmptyChalkLeeDocument(title);
         const bytes = await createChalkLeeArchive(document);
         const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
         entry = await window.chalkLee.createChalkLee(creation.directoryPath, name, buffer);
@@ -5120,6 +5144,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
           />
         </Suspense>
       ) : null}
+      {newDocumentPick ? <ChalkLeeNewDocumentDialog name={newDocumentPick.name} layouts={newDocumentPick.layouts}
+        onPick={settleNewDocumentPick} onClose={() => settleNewDocumentPick("cancel")} /> : null}
       <IconTooltipLayer />
       {toast ? <div className="complete-toast">{toast.alert ? <AlertCircle size={16} /> : <CircleCheck size={16} />}{toast.message}</div> : null}
     </main>
