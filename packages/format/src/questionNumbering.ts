@@ -90,7 +90,7 @@ export function chalkLeeQuestionNumberName(label: string, group = false): string
 
 type CountedNode = {
   type?: string;
-  attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown; runtimeFrame?: unknown } | null;
+  attrs?: { id?: unknown; number?: { mode?: string } | null; styleRef?: unknown; label?: unknown; runtimeFrame?: unknown; category?: unknown } | null;
 };
 
 /** A question group whose subquestions take the paper's numbers: it shows no number and takes none itself. */
@@ -173,6 +173,8 @@ export type ChalkLeeFrameNumber = {
 export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
   let paper = 0;
   const titles = new Map<string, number>();
+  // 题类各自的计数：例题数例1、例2…，练习从练习1重数，互不相干。
+  const groups = new Map<string, number>();
   // The last box numbered by its title in a way other than `sub`, which `sub` boxes count after (变式1-1, 变式1-2).
   let lead: { count: number } | null = null;
   const subs = new Map<string, { lead: { count: number } | null; count: number }>();
@@ -220,6 +222,17 @@ export function chalkLeeQuestionCounter(styles?: ChalkLeeFrameNumberSource) {
       if (chalkLeeGroupContinuesNumbers(node)) return () => ++paper;
       let sub = 0;
       return () => ++sub;
+    },
+    /**
+     * A question's place among the questions of its own category, counted in reading order: 例1, 例2, then 练习1.
+     * Null for a question of no category, which keeps the paper's numbers. Call it for every question, in order.
+     */
+    category(node: CountedNode): number | null {
+      const name = typeof node.attrs?.category === "string" ? node.attrs.category.trim() : "";
+      if (!name) return null;
+      const count = (groups.get(name) ?? 0) + 1;
+      groups.set(name, count);
+      return count;
     }
   };
 }

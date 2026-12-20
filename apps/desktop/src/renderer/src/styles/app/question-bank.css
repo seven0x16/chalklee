@@ -566,6 +566,10 @@
 .question-library-source-row > small { flex: none; }
 .question-library-source-more { padding-left: 34px; }
 .question-library-source-more > span { color: var(--cm-ui-muted); }
+/* 多选的一批题：先排已选几题和它们共同的题类，再排单题属性，内距与单题属性面板一致。 */
+.question-library-picked { padding: 8px 12px 0; }
+.question-library-picked > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.question-library-picked > header > small { flex: none; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); font-weight: 400; }
 .question-library-note { margin: -8px 0 0; padding: 0 10px; color: var(--cm-ui-subtle); font-size: var(--cm-font-size-small); line-height: 1.55; }
 .question-library-undo {
   height: 20px; margin-left: 4px; padding: 0 4px; border: 0; border-radius: 4px;
