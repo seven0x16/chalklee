@@ -1,5 +1,7 @@
 export { chalkLeeHeadingNumberer, chineseNumber } from "@chalklee/format";
-import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeSpacing, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { CHALKLEE_STANDARD_APPEARANCE, chalkLeeLegacyFrameBoxStyle, sameChalkLeeValue, type ChalkLeeAppearance, type ChalkLeeBoxStyle, type ChalkLeeDesign, type ChalkLeeDocument, type ChalkLeeHeaderFooter, type ChalkLeeHeadingNumbering, type ChalkLeePageAppearance, type ChalkLeePageDecoration, type ChalkLeeQuestionNumbering, type ChalkLeeRootNode, type ChalkLeeSpacing, type ChalkLeeStyleTable, type ChalkLeeTextAppearance } from "@chalklee/format";
+import { chalkLeeStyleTableIsEmpty } from "@chalklee/format";
+import { chalkLeeTakeStyles, type ChalkLeeStylesTaken } from "./styleApply";
 import { chalkLeeFrameNumbering, chalkLeeFrameWithNumbering, chalkLeeStyleCopy, type ChalkLeeFrameNumbering } from "./numbering";
 import { CHALKLEE_RESERVED_LAYOUT_NAMES } from "./builtinLayouts";
 import { chalkLeeDocumentChineseFont, documentFontParts } from "./bodyFonts";
@@ -28,6 +30,14 @@ export function chalkLeeDocumentBoxStyle(appearance: Pick<ChalkLeeAppearance, "b
 export type ChalkLeeLayout = {
   name: string;
   design?: ChalkLeeDesign;
+  /** The named paragraph styles the template gives every paragraph, and the list looks beside them. */
+  styles?: ChalkLeeStyleTable;
+  /**
+   * The words a new document starts with: the template's own skeleton, such as its 一、知识梳理 head and the boxes it
+   * always opens with. Only a document made from the template takes it; applying the template to one that has content
+   * changes its look and never writes words into it.
+   */
+  content?: ChalkLeeRootNode;
   /** Paper settings the layout brings; settings it leaves out stay as the document has them. */
   page?: Partial<Pick<ChalkLeePageAppearance, "size" | "orientation" | "widthPt" | "heightPt" | "columnCount" | "columnGapPt" | "printBackground">> & { marginsPt?: Partial<ChalkLeeSpacing> };
   /**
@@ -128,12 +138,14 @@ export function chalkLeeLayoutFramesAsBoxes(layout: ChalkLeeLayout & { questionS
  * The document's look as a layout. Its body text comes along once the document set its own, or always with
  * `keepBody`, for a layout that brought its own body text and keeps it even when set back to the standard one.
  */
-export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: string, { keepBody = false }: { keepBody?: boolean } = {}): ChalkLeeLayout {
+export function chalkLeeLayoutFromDocument(document: ChalkLeeDocument, name: string, { keepBody = false, keepContent = false }: { keepBody?: boolean; keepContent?: boolean } = {}): ChalkLeeLayout {
   const { appearance } = document;
   const { background: _background, ...page } = appearance.page;
   return structuredClone({
     name,
     ...(appearance.design ? { design: { ...appearance.design, name } } : {}),
+    ...(appearance.styles && !chalkLeeStyleTableIsEmpty(appearance.styles) ? { styles: appearance.styles } : {}),
+    ...(keepContent ? { content: document.content } : {}),
     page,
     ...(keepBody || !chalkLeeStandardBody(appearance.body) ? { body: chalkLeeLayoutBodyOf(appearance.body) } : {}),
     ...(appearance.boxStyles && Object.keys(appearance.boxStyles).length ? { boxStyles: appearance.boxStyles } : {}),
@@ -306,7 +318,7 @@ export function chalkLeeHeadingsNumberedByHand(document: ChalkLeeDocument, fromL
  * otherwise the default box style. Numbering by the title (例1, 例2) belongs to the boxes as much as to the look, so it
  * stays as it was. `previous` is the layout the document is in, for its body text (see `chalkLeeLayoutAppliedBody`).
  */
-export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout): ChalkLeeDocument {
+export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLeeLayout, previous?: ChalkLeeLayout, onTaken?: (taken: ChalkLeeStylesTaken) => void): ChalkLeeDocument {
   const next = structuredClone(document);
   const before = document.appearance;
   const styles = structuredClone(layout.boxStyles ?? {});
@@ -345,6 +357,16 @@ export function applyChalkLeeLayout(document: ChalkLeeDocument, layout: ChalkLee
   else delete appearance.questionNumbering;
   if (layout.pageDecorations?.length) appearance.pageDecorations = structuredClone(layout.pageDecorations);
   else delete appearance.pageDecorations;
+  // A template's style sheet replaces the document's, and the hand-set formatting that would win over it goes with it,
+  // so every paragraph shows the template the moment it is taken. A template without styles leaves the paragraphs as
+  // they are: there would be nothing to put in place of what was taken off.
+  if (layout.styles && !chalkLeeStyleTableIsEmpty(layout.styles)) {
+    appearance.styles = structuredClone(layout.styles);
+    const styled = chalkLeeTakeStyles(next, layout.styles);
+    onTaken?.(styled.taken);
+    return styled.document;
+  }
+  delete appearance.styles;
   return next;
 }
 
