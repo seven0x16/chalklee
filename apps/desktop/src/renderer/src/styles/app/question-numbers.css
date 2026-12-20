@@ -35,6 +35,13 @@
     --chalklee-number-slot: 22pt;
   }
 
+  /* 题类自带编号：例题、练习、作业各自从头数，前缀写在数字前——例1、练习1、作业1。
+     样式表（appearance.styles.categories）改前缀、写法、括号与两种颜色，改的正是这几个属性。 */
+  [data-chalklee-category] { --chalklee-number-before: ""; --chalklee-number-after: ""; --chalklee-number-counter: decimal; }
+  [data-chalklee-category="example"] { --chalklee-number-before: "例"; }
+  [data-chalklee-category="practice"] { --chalklee-number-before: "练习"; }
+  [data-chalklee-category="homework"] { --chalklee-number-before: "作业"; }
+
   /* 题组中的小题有自己的写法，不带方框。 */
   :is(.chalklee-paper, .chalklee-number-thumb) [data-chalklee-subquestions] {
     --chalklee-number-before: "(";
@@ -80,6 +87,17 @@
 [data-chalklee-auto-number] {
   --chalklee-number-value: attr(data-chalklee-auto-number type(<integer>));
 }
+
+/* 一类题的数：题类编号由 --chalklee-category-value 给出，与全卷编号分开数（例1 与 第1题 无关）。 */
+@property --chalklee-category-value {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+[data-chalklee-category-count] { --chalklee-category-value: attr(data-chalklee-category-count type(<integer>)); }
+[data-chalklee-category-count] > .chalklee-question-object { --chalklee-category-value: inherit; }
+
+.chalklee-question-object[data-chalklee-category] { counter-reset: chalklee-question-number var(--chalklee-category-value, 0); }
 
 .chalklee-question-object,
 .chalklee-number-thumb-line {

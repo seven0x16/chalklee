@@ -1773,7 +1773,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "part-deleted": `已删除${detail?.part ?? ""}；可撤销恢复`,
         "questions-merged": "已合成一道题；可撤销",
         "group-split": "已拆成单独的题；可撤销",
-        "question-unmarked": "已改为正文，内容留在原处；可撤销"
+        "question-unmarked": "已改为正文，内容留在原处；可撤销",
+        "question-category-set": `已设为${detail?.part ?? ""}；题号与样式随之跟上`
       };
       const message = detail ? messages[detail.state] ?? null : null;
       if (message) setEditorNotice(message);
