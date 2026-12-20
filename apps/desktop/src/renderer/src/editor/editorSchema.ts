@@ -31,6 +31,7 @@ import { ChalkLeeOutputAppendixEntryNode, ChalkLeeOutputAppendixNode, ChalkLeeSo
 import { ChalkLeeQuestionTypeExtension } from "./questionTypeMarks";
 import { ChalkLeeFixedNumberRunsExtension } from "./fixedNumberRuns";
 import { ChalkLeeUnknownAttrsExtension } from "./unknownAttrs";
+import { ChalkLeeBlockStyleKeysExtension } from "./blockStyleKeys";
 
 const ChalkLeeTextStyle = TextStyle.extend({
   addAttributes() {
@@ -110,6 +111,7 @@ export const chalkLeeExtensions = [
     trailingNode: false
   }),
   ChalkLeeBoldShortcut,
+  ChalkLeeBlockStyleKeysExtension,
   ChalkLeeUnknownAttrsExtension,
   ChalkLeeDocumentNode,
   ChalkLeeParagraphNode,
