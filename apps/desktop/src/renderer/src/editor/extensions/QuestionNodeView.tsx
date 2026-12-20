@@ -6,7 +6,7 @@ import { chalkLeeMoveQuestionOutOfBoxTransaction, chalkLeePutQuestionInBoxTransa
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
-import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, BookOpen, Check, CircleCheck, Copy, CopyPlus, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Pilcrow, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
+import { ArchiveRestore, ArchiveX, ArrowDown, ArrowUp, Award, BookOpen, Check, CircleCheck, Copy, CopyPlus, Eraser, Gauge, GripVertical, Hash, LayoutGrid, MessageSquareText, MoreHorizontal, PanelTop, PenLine, Pilcrow, Presentation, Replace, Settings2, Shapes, ShoppingBasket, SquareArrowOutUpRight, SquareCheck, Plus, SlidersHorizontal, Tag, TextCursorInput, Trash2, TrendingDown, TrendingUp, Ungroup, X, type LucideIcon } from "lucide-react";
 import { observePaperQuestionViewport } from "../questionStripes";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chalkLeeChoiceAnswerLabels } from "../editing";
@@ -42,6 +42,7 @@ import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chal
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
 import { chalkLeeAddOptionTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
 import { fillChalkLeeSelectionBlank } from "../blankTyping";
+import { clearChalkLeeManualNumbers } from "../clearManualNumbers";
 
 /** A group whose questions carry their own answers shows them together under it, so it is not offered one of its own. */
 const answeredByParts = (group: ProseMirrorNode) => group.type.name === "questionGroup" && group.content.content.some(child => child.type.name === "subQuestionList"
@@ -524,6 +525,9 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             editor.view.dispatch(closeHistory(editor.state.tr));
             dispatchChalkLeeFreeAuthoringStatus(editor.view, "group-split");
           }), true)}><Ungroup size={14} /><span>拆开</span></button> : null}
+          {numberMode === "fixed" ? <button type="button" title="取消手动题号，改由题类或顺序自动编号，可撤销" aria-label="取消手动编号" onClick={run(() => withPosition(value => {
+            clearChalkLeeManualNumbers(editor.view, [value]);
+          }), true)}><Eraser size={14} /><span>取消手动编号</span></button> : null}
           {canPutInBox || inBox || (openWhiteboard && wholeQuestion) || removable || unmarkable
             ? <div className="chalklee-question-actions-divider" role="separator" /> : null}
           {canPutInBox ? <button type="button" title="放进盒子" aria-label="放进盒子" onClick={run(() => withPosition(value => {
