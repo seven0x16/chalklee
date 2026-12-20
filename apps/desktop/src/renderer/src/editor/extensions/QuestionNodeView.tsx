@@ -499,7 +499,7 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
             onClick={run(addNote)}><Plus size={14} strokeWidth={1.9} /><span>备注</span></button> : null}
           {offering ? <button type="button" className="chalklee-question-add-extra" aria-label="变填空"
-            title="把选中的文字变成填空线，可撤销（Ctrl+Shift+U）"
+            title="把选中的文字变成填空线，可撤销"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => {
               if (!fillChalkLeeSelectionBlank(editor.view)) dispatchChalkLeeFreeAuthoringStatus(editor.view, "fill-blank-needed");
@@ -800,11 +800,11 @@ function QuestionSettings({
                 ...questionType.choices.filter(name => questionType.own || name !== questionType.auto).map(name => ({ value: name, label: name }))
               ]} />
           </div> : null}
-          <div className="chalklee-property-row" title="讲义里这一题是随讲随练的例题、当堂练习，还是课后作业；模板可以给三类各设一套样式，也各带一套编号。光标在题里时按空格+1/2/3 也可以直接设">
+          <div className="chalklee-property-row" title="讲义里这一题是随讲随练的例题、当堂练习，还是课后作业；模板可以给三类各设一套样式，也各带一套编号。光标在题里时按 Alt+1/2/3 也可以直接设，再按一次取消">
             <BookOpen size={16} strokeWidth={1.75} aria-hidden="true" /><span>题类</span>
             <AppSelect className="chalklee-property-select" label="题类" menuWidth="fit" menuAlign="end" value={node.attrs.category ?? ""}
               onChange={value => onChange({ category: value || null })}
-              options={[{ value: "", label: "未设置" }, ...CHALKLEE_QUESTION_CATEGORIES.map((item, index) => ({ value: item.id, label: item.name, meta: `空格${index + 1}` }))]} />
+              options={[{ value: "", label: "未设置" }, ...CHALKLEE_QUESTION_CATEGORIES.map((item, index) => ({ value: item.id, label: item.name, meta: `Alt+${index + 1}` }))]} />
           </div>
           <div className="chalklee-property-row">
             <Gauge size={16} strokeWidth={1.75} aria-hidden="true" /><span>难度</span>

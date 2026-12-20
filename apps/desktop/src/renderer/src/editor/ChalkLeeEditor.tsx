@@ -1830,8 +1830,9 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "group-split": "已拆成单独的题；可撤销",
         "question-unmarked": "已改为正文，内容留在原处；可撤销",
         "question-category-set": `已设为${detail?.part ?? ""}；题号与样式随之跟上`,
-        "fill-blank-needed": "请先选中同一段落里的文字，再点变填空",
-        "question-numbers-auto": detail?.part && detail.part !== "0" ? `已取消 ${detail.part} 道题的手动编号，改为自动编号；可撤销` : "选中的题目没有手动编号"
+        "question-category-cleared": "已取消题类；可撤销",
+        "question-numbers-auto": detail?.part && detail.part !== "0" ? `已取消 ${detail.part} 道题的手动编号，改为自动编号；可撤销` : "选中的题目没有手动编号",
+        "fill-blank-needed": "请先选中同一段落里的文字，再点变填空"
       };
       const message = detail ? messages[detail.state] ?? null : null;
       if (message) setEditorNotice(message);
