@@ -13,7 +13,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, Save, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, Save, Wand2, X } from "lucide-react";
 import { DatabaseSearch } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -97,6 +97,7 @@ import type { FigureAgentRequest } from "../../../shared/redraw/figureAgent";
 import { answerFigures, ChalkLeeFigureRedrawsContext, figureIds as chalkLeeFigureIds, figureInSight, figurePictures, FigureRedraws, type FigureActivity, type FigureHandOff } from "./figureRedraws";
 import { FigureBatch, FigureBatchList } from "./FigureBatch";
 import { ChalkLeeLineSteps } from "./ChalkLeeLineSteps";
+import { ChalkLeeFormatBasesDialog } from "./ChalkLeeFormatBases";
 import { ChalkLeeSaveTemplateDialog } from "./ChalkLeeSaveTemplate";
 import { CHALKLEE_SAVE_AS_TEMPLATE_EVENT, takeChalkLeeSaveAsTemplateRequest } from "./templateCommands";
 import { chalkLeeLineHeightAtCaret, chalkLeeLineHeightTransaction, chalkLeeLineStyleKeyAtCaret } from "./lineHeightSteps";
@@ -562,6 +563,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [caretPlaced, setCaretPlaced] = useState(initialDormantView?.caretPlaced ?? false);
   const [contentRevision, setContentRevision] = useState(0);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
+  // 整理文档：照原稿的写法给题定类，删掉标记文字。
+  const [formatBasesOpen, setFormatBasesOpen] = useState(false);
   // 另存为模板：文档现在的样子（以及连内容的样子），等老师起个名字。
   const [saveTemplateLayout, setSaveTemplateLayout] = useState<{ layout: ChalkLeeLayout; withContent: ChalkLeeLayout } | null>(null);
   const [tableSizePicking, setTableSizePicking] = useState(false);
@@ -4817,6 +4820,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
               ]}
             />
             <ChalkLeeLineSteps target={lineTargetKey} lineHeight={lineTargetHeight} onStep={stepLineHeight} />
+            <ToolbarButton label="整理文档" active={formatBasesOpen} disabled={!editor} onClick={() => setFormatBasesOpen(true)}><Wand2 size={15} /></ToolbarButton>
             <ToolbarButton label="另存为模板" active={Boolean(saveTemplateLayout)} disabled={!editor} onClick={openSaveTemplate}><Save size={15} /></ToolbarButton>
           </>))}
         </div>
@@ -5211,6 +5215,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
           : <button type="button" className="chalklee-status-dismiss" aria-label="关闭提示" onClick={() => setEditorNotice(null)}><X size={13} /></button>}
       </div> : null}
       {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
+      {editor && formatBasesOpen ? <ChalkLeeFormatBasesDialog editor={editor} onClose={() => setFormatBasesOpen(false)} /> : null}
       {editor && saveTemplateLayout ? <ChalkLeeSaveTemplateDialog layout={saveTemplateLayout.layout} contentLayout={saveTemplateLayout.withContent}
         onSaved={name => {
           setSaveTemplateLayout(null);
