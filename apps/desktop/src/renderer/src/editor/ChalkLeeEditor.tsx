@@ -13,7 +13,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, Eraser, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, X } from "lucide-react";
 import { DatabaseSearch } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -105,6 +105,7 @@ import type { WhiteboardAssetBinary } from "../whiteboard/WhiteboardQuestionView
 import type { WhiteboardQuestionDescriptor } from "../whiteboard/WhiteboardOverlay";
 import { CHALKLEE_REGION_ASSISTANT_EVENT, type ChalkLeeRegionAssistantDetail } from "./regionAssistant";
 import { ChalkLeeFindBar } from "./ChalkLeeFindBar";
+import { ChalkLeeCleanupDialog } from "./ChalkLeeCleanup";
 import { ChalkLeeTableSizePicker } from "./ChalkLeeTableSizePicker";
 import { findChalkLeeConversionPlace } from "./conversionPlace";
 import { chalkLeeHighlightShown, chalkLeeNodeHighlightTransaction, chalkLeeNodesHighlightTransaction, chalkLeeSearchHighlightKey, chalkLeeSearchHighlightTransaction } from "./searchHighlight";
@@ -558,6 +559,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const [penHighlightColor, setPenHighlightColor] = useState("#FFFF00");
   const [indentMenuOpen, setIndentMenuOpen] = useState(false);
   const [alignmentMenuOpen, setAlignmentMenuOpen] = useState(false);
+  // 智能清理：去掉多余的空格和空行，缩进交给模板。
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const [lastIndentAction, setLastIndentAction] = useState<"increase" | "decrease">("increase");
   const [lastAlignmentAction, setLastAlignmentAction] = useState<"left" | "center" | "right" | "justify">("center");
   const [overflowMenuOpen, setOverflowMenuOpen] = useState(false);
@@ -4723,7 +4726,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-block-style-group">
           <i className="chalklee-toolbar-separator" data-toolbar-sep="blockStyle" />
-          {toolbarSlot("blockStyle", (
+          {toolbarSlot("blockStyle", (<>
             <AppSelect
               className="chalklee-block-style-select"
               label="段落类型"
@@ -4748,7 +4751,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
                 ...handHeading ? [{ value: HEADING_LOOK_EVERYWHERE, label: `所有标题 ${handHeading.level} 都改成这样`, group: "", action: true }] : []
               ]}
             />
-          ))}
+            <ToolbarButton label="智能清理" active={cleanupOpen} disabled={!editor} onClick={() => setCleanupOpen(true)}><Eraser size={15} /></ToolbarButton>
+          </>))}
         </div>
         <div className="chalklee-toolbar-group chalklee-toolbar-font-family-group">
           <i className="chalklee-toolbar-separator" data-toolbar-sep="fontFamily" />
@@ -5143,6 +5147,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
       {editor && figureRedraws && active ? <FigureBatch editor={editor} redraws={figureRedraws} scroller={scrollerRef} /> : null}
       </div>
       {editor && figureRedraws && active ? <FigureBatchList editor={editor} redraws={figureRedraws} original={imageDisplayUrls.getAsset} /> : null}
+      {editor && cleanupOpen ? <ChalkLeeCleanupDialog editor={editor} onClose={() => setCleanupOpen(false)} /> : null}
       {recognitionSuggestion ? (
         <div className="chalklee-recognition-prompt" role="status">
           <span className="chalklee-recognition-icon"><ListPlus size={15} /></span>
