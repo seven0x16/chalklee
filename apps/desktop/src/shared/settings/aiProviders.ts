@@ -219,7 +219,7 @@ export const AI_PROVIDER_PRESETS: readonly AiProviderPreset[] = [
     { id: "doubao-cli", label: "豆包 CLI", mark: "豆", description: "使用本机豆包 CLI 登录的账号", cli: { programs: ["doubao"], login: "doubao login", pictures: true } },
     { id: "opencode", label: "OpenCode CLI", mark: "O", description: "使用本机 OpenCode 配置的模型", cli: { programs: ["opencode"], login: "opencode auth login" } },
     { id: "cursor", label: "Cursor CLI", mark: "C", description: "使用本机 Cursor CLI 登录的账号", cli: { programs: ["cursor-agent", "agent"], login: "cursor-agent login" } },
-    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder CLI 登录的账号", cli: { programs: ["qodercli", "qoder"], login: "qodercli" } }
+    { id: "qoder", label: "Qoder CLI", mark: "Q", description: "使用本机 Qoder / Qoder CN CLI 登录的账号", cli: { programs: ["qodercli", "qoderclicn", "qodercn", "qoder"], login: "qodercli、qoderclicn 或 qodercn" } }
   ])
 ];
 
