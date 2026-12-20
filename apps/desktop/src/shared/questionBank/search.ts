@@ -1883,6 +1883,16 @@ export interface QuestionAttributeSaveResult { papers: number; undoId: string | 
 /** Papers put back, and the ones changed again since, which keep their newer state. */
 export interface QuestionAttributeUndoResult { restored: number; kept: string[] }
 
+/** One question's attributes in a batch edit the library sends in a single call. */
+export interface QuestionBatchAttributeUpdate { path: string; questionId: string; attrs: QuestionAttributePatch }
+/** A question a batch edit could not write. */
+export interface QuestionBatchAttributeFailure { path: string; questionId: string }
+/**
+ * A batch save: questions changed and already as asked, papers written once each, questions left out, and one undo
+ * for everything changed. The library refreshes once when it returns.
+ */
+export interface QuestionBatchAttributeSaveResult { changed: number; papers: number; unchanged: number; failed: QuestionBatchAttributeFailure[]; undoId: string | null; error: string | null }
+
 export const questionPaperName = (filePath: string) => filePath.split(/[\\/]/).pop()!.replace(/\.chalklee$/i, "");
 
 /**

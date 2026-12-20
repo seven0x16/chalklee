@@ -4013,22 +4013,41 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     const candidates: PickedQuestion[] = paperPickable.map(question => ({ path, questionId: question.id, label: question.label, document }));
     setQuestionPicks(current => invertPicked(current, candidates));
   }
-  /** 题类 for every ticked question at once: each copy is written on its own, so a paper's 例题 stays 例题. */
+  /** 题类 for every ticked question at once: one batch write, so the library saves and refreshes once when it is done. */
   async function setPickedCategory(category: ChalkLeeQuestionCategory | null) {
     const picks = questionPicks.filter((item): item is PickedQuestion => item.kind !== "knowledge");
     if (!picks.length || pickBusy) return;
     setPickBusy(true);
-    const failed: string[] = [];
     try {
-      for (const pick of picks) {
-        try { await window.chalkLee.updateQuestionAttributes(pick.path, pick.questionId, { category }); }
-        catch { failed.push(pick.label || pick.questionId); }
-      }
+      const result = await window.chalkLee.updateQuestionsAttributes(picks.map(pick => ({ path: pick.path, questionId: pick.questionId, attrs: { category } })));
+      const labelOf = new Map(picks.map(pick => [pickKey(pick.path, pick.questionId), pick.label || pick.questionId]));
+      const failed = result.failed.map(item => labelOf.get(pickKey(item.path, item.questionId)) ?? item.questionId);
       const name = category ? CHALKLEE_QUESTION_CATEGORIES.find(item => item.id === category)?.name : null;
       const done = picks.length - failed.length;
-      notify(failed.length
+      const text = failed.length
         ? `已给 ${done} 题设题类，${failed.length} 题未能设置：${failed.slice(0, 3).join("、")}${failed.length > 3 ? "…" : ""}`
-        : name ? `已把 ${done} 题设为${name}` : `已取消 ${done} 题的题类`);
+        : name ? `已把 ${done} 题设为${name}` : `已取消 ${done} 题的题类`;
+      const undoId = result.undoId;
+      if (undoId && libraryPlaceRef.current) {
+        setLibraryNotice(current => ({
+          id: (current?.id ?? 0) + 1,
+          text,
+          undo: () => {
+            setLibraryNotice(prev => ({ id: (prev?.id ?? 0) + 1, text: "正在撤销…" }));
+            window.chalkLee.undoQuestionAttributes(undoId)
+              .then(result => setLibraryNotice(prev => ({
+                id: (prev?.id ?? 0) + 1,
+                text: result.kept.length ? `未能全部撤销：${result.kept.slice(0, 3).join("、")}又改过` : "已撤销这次题类修改",
+                error: Boolean(result.kept.length)
+              })))
+              .catch(reason => setLibraryNotice(prev => ({ id: (prev?.id ?? 0) + 1, text: `未能撤销：${errorMessage(reason)}`, error: true })));
+          }
+        }));
+      } else {
+        notify(text, failed.length > 0);
+      }
+    } catch (error) {
+      notify(`未能设置题类：${errorMessage(error)}`, true);
     } finally { setPickBusy(false); }
   }
   const pickBar = picksShown ? (

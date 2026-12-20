@@ -88,7 +88,7 @@ import { figureThinking, redrawFigure, reviseFigure, validFigureRedrawRequest } 
 import { addFigureStep, figuresWithSteps, readFigureSteps } from "./redraw/figureSteps";
 import { FIGURE_SAID_MAX_LENGTH, figureRedrawInstruction, type FigureRedrawResult } from "../shared/redraw/figureRedraw";
 import { normalizeSourceFrameHandOff, sourceFrameInstruction } from "../shared/agent/sourceFrameHandOff";
-import { keptQuestionTags, normalizeQuestionAttributePatch, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult } from "../shared/questionBank/search";
+import { keptQuestionTags, normalizeQuestionAttributePatch, questionCopyEdits, questionPaperName, saveQuestionCopies, type KeptQuestions, type QuestionAttributeChange, type QuestionAttributeSaveResult, type QuestionAttributeUndoResult, type QuestionBatchAttributeSaveResult, type QuestionCopyEdit } from "../shared/questionBank/search";
 import { AgentWorkspaceService, type KnowledgeMarkChange } from "./agent/workspace";
 import type { KnowledgeContentChange } from "../shared/questionBank/knowledgeEdit";
 import { knowledgeMarksFor, withKnowledgeDetails, withoutKnowledge, type KnowledgeDetailsPatch, type KnowledgeUndoResult } from "../shared/questionBank/knowledgeMarks";
@@ -1599,6 +1599,71 @@ function registerIpc(): void {
       return { papers: saved.changes.length, undoId, failed: saved.failed, error: saved.error };
     } finally { await reindex(written); }
   }));
+  // The library's batch edit of picked questions: every paper is written once at the end, the index rebuilt once
+  // and the window told once, so 30 or 300 changed questions refresh the library together.
+  handleDesktop("question-bank:update-questions", (_event, updates: unknown) => queueLibraryEdit(async (): Promise<QuestionBatchAttributeSaveResult> => {
+    const root = workspaceRoot;
+    if (!root) throw new Error("尚未打开工作区。");
+    if (!Array.isArray(updates) || !updates.length) throw new Error("请选择要修改的题目。");
+    if (updates.length > 2000) throw new Error("一次最多修改 2000 道题。");
+    const requested = updates.map(item => {
+      const value = item && typeof item === "object" ? item as Record<string, unknown> : {};
+      if (typeof value.path !== "string" || typeof value.questionId !== "string") throw new Error("请选择要修改的题目。");
+      return { path: value.path, questionId: value.questionId, attrs: normalizeQuestionAttributePatch(value.attrs) };
+    });
+    // One copy picked twice keeps the last request.
+    const unique: typeof requested = [];
+    const seen = new Map<string, number>();
+    for (const item of requested) {
+      const key = `${item.path}\u0000${item.questionId}`;
+      const at = seen.get(key);
+      if (at === undefined) { seen.set(key, unique.length); unique.push(item); }
+      else unique[at] = item;
+    }
+    const copiesList = await questionBank.copiesMany(unique.map(item => ({ filePath: item.path, questionId: item.questionId })));
+    // Each copy is an edit to its paper; papers with several edited questions take them all in one write.
+    const byPath = new Map<string, Array<{ edit: QuestionCopyEdit; owner: number }>>();
+    unique.forEach((item, owner) => {
+      const copies = copiesList[owner] ?? [];
+      const edits = questionCopyEdits(copies.length ? copies : [{ path: item.path, questionId: item.questionId, tags: [] }], item.attrs);
+      for (const edit of edits) {
+        const list = byPath.get(edit.path) ?? [];
+        list.push({ edit, owner });
+        byPath.set(edit.path, list);
+      }
+    });
+    const documents = libraryDocuments(root);
+    const changes: QuestionAttributeChange[] = [];
+    const changedOwners = new Set<number>(), failedOwners = new Set<number>();
+    const written = new Set<string>();
+    let error: string | null = null;
+    try {
+      for (const [filePath, owned] of byPath) {
+        try {
+          const result = await documents.changeQuestionsAttributes(filePath, owned.map(entry => entry.edit));
+          if (result.saved) written.add(result.path);
+          const ownersOf = (questionId: string) => owned.filter(entry => entry.edit.questionId === questionId).map(entry => entry.owner);
+          for (const change of result.changes) {
+            changes.push(change);
+            for (const owner of ownersOf(change.questionId)) changedOwners.add(owner);
+          }
+          for (const missing of result.missing) for (const owner of ownersOf(missing)) failedOwners.add(owner);
+        } catch (reason) {
+          error = reason instanceof Error ? reason.message : String(reason);
+          for (const entry of owned) failedOwners.add(entry.owner);
+        }
+      }
+      let undoId: string | null = null;
+      if (changes.length > 1) {
+        undoId = randomUUID();
+        libraryUndo.set(undoId, changes);
+        while (libraryUndo.size > 20) libraryUndo.delete(libraryUndo.keys().next().value!);
+      }
+      const failed = unique.flatMap((item, owner) => failedOwners.has(owner) ? [{ path: item.path, questionId: item.questionId }] : []);
+      const changed = [...changedOwners].filter(owner => !failedOwners.has(owner)).length;
+      return { changed, papers: written.size, unchanged: Math.max(0, unique.length - changed - failed.length), failed, undoId, error };
+    } finally { await reindex(written); }
+  }));
   handleDesktop("question-bank:undo-question-edit", (_event, undoId: unknown) => queueLibraryEdit(async (): Promise<QuestionAttributeUndoResult> => {
     const root = workspaceRoot;
     if (!root) throw new Error("尚未打开工作区。");
@@ -1606,18 +1671,20 @@ function registerIpc(): void {
     if (!changes) throw new Error("这次修改已无法撤销。");
     libraryUndo.delete(undoId as string);
     const documents = libraryDocuments(root);
-    const kept: string[] = [], written = new Set<string>();
+    const kept = new Set<string>(), written = new Set<string>();
+    const byPath = new Map<string, QuestionAttributeChange[]>();
+    for (const change of changes) byPath.set(change.path, [...(byPath.get(change.path) ?? []), change]);
     try {
-      // A paper changed again since keeps its newer state; the others are put back.
-      for (const change of [...changes].reverse()) {
+      // A paper changed again since keeps its newer state; the others are put back, one write per paper.
+      for (const [filePath, list] of byPath) {
         try {
-          const result = await documents.restoreQuestionAttributes(change);
-          if (result.kept) kept.push(questionPaperName(change.path));
-          else if (result.saved) written.add(change.path);
-        } catch { kept.push(questionPaperName(change.path)); }
+          const result = await documents.restoreQuestionsAttributes(filePath, [...list].reverse());
+          if (result.kept.length) kept.add(questionPaperName(filePath));
+          if (result.saved) written.add(result.path);
+        } catch { kept.add(questionPaperName(filePath)); }
       }
     } finally { await reindex(written); }
-    return { restored: written.size, kept };
+    return { restored: written.size, kept: [...kept] };
   }));
   // ChalkLee AI going through documents for their knowledge, one run at a time. A few documents are asked about at
   // once outside the library's queue; each is written in it, so the teacher's own library edits wait only for a write.
