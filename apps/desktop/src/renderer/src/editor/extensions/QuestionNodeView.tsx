@@ -41,6 +41,7 @@ import { isQuestionContextTag, questionContextOf, type QuestionContext } from ".
 import { CHALKLEE_REVEAL_QUESTION_REGION_META, chalkLeeContentPreviewParts, chalkLeeTypingInControls, dispatchChalkLeeFreeAuthoringStatus } from "./authoringShared";
 import { renderChalkLeeMathMarkup } from "../mathMarkup";
 import { chalkLeeAddOptionTransaction, moveQuestion, questionOutsideGapPosition, selectQuestionOutsideGap, questionMoveAvailability, setQuestionRegion, duplicateQuestion, deleteQuestion, setQuestionOptionLayout, addQuestionOption, moveQuestionOption, deleteQuestionOption, setQuestionChoiceAnswer, chalkLeeChoiceAnswerIsMultiple } from "./questionCommands";
+import { fillChalkLeeSelectionBlank } from "../blankTyping";
 
 /** A group whose questions carry their own answers shows them together under it, so it is not offered one of its own. */
 const answeredByParts = (group: ProseMirrorNode) => group.type.name === "questionGroup" && group.content.content.some(child => child.type.name === "subQuestionList"
@@ -256,7 +257,8 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
   // Pointing at an add button marks where the new part will appear with a line across the question.
   const [addPreview, setAddPreview] = useState<number | null>(null);
   useEffect(() => { if (!offering) setAddPreview(null); }, [offering]);
-  const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered;
+  // 变填空 is always offered while editing, so it can be found beside the add buttons even when nothing is missing.
+  const hasAddItems = missingParts.length > 0 || aiToCheck || spaceOffered || noteOffered || offering;
   const previewAdd = (part: (typeof missingParts)[number][0] | "note" | "answerSpace") => {
     setAddPreview(chalkLeeAddPreviewTop(controlsRef.current?.parentElement ?? null, part,
       (part === "questionAnswer" || part === "questionAnalysis") && chalkLeeSolutionForQuestion(editor.state.doc, String(node.attrs.id)) !== null));
@@ -494,6 +496,12 @@ export function QuestionNodeView({ editor, node: publishedNode, getPos, selected
             onMouseDown={(event) => event.preventDefault()}
             onMouseEnter={() => previewAdd("note")} onFocus={() => previewAdd("note")} onBlur={() => setAddPreview(null)}
             onClick={run(addNote)}><Plus size={14} strokeWidth={1.9} /><span>备注</span></button> : null}
+          {offering ? <button type="button" className="chalklee-question-add-extra" aria-label="变填空"
+            title="把选中的文字变成填空线，可撤销（Ctrl+Shift+U）"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={run(() => {
+              if (!fillChalkLeeSelectionBlank(editor.view)) dispatchChalkLeeFreeAuthoringStatus(editor.view, "fill-blank-needed");
+            }, false, true)}><TextCursorInput size={14} strokeWidth={1.9} /><span>变填空</span></button> : null}
           {aiToCheck ? <button type="button" aria-label="核对无误，去掉答案的 AI 标记"
             onMouseDown={(event) => event.preventDefault()}
             onClick={run(() => {

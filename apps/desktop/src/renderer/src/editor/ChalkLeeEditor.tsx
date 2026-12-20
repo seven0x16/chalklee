@@ -13,7 +13,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 import { AddMarkStep, AttrStep, RemoveMarkStep, ReplaceAroundStep } from "@tiptap/pm/transform";
 import { NodeSelection, Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
-import { Bold, ChevronDown, Columns2, Ellipsis, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListOrdered, ListPlus, Plus, Printer, Redo2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, ListChecks, Save, Wand2, X } from "lucide-react";
+import { Bold, ChevronDown, Columns2, Ellipsis, Eraser, FileDown, Highlighter, IndentDecrease, IndentIncrease, Italic, List, ListChecks, ListOrdered, ListPlus, Plus, Printer, Redo2, Save, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Type, Underline as UnderlineIcon, Undo2, Wand2, X } from "lucide-react";
 import { DatabaseSearch } from "../ui/lucideBackports";
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -1829,7 +1829,8 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
         "questions-merged": "已合成一道题；可撤销",
         "group-split": "已拆成单独的题；可撤销",
         "question-unmarked": "已改为正文，内容留在原处；可撤销",
-        "question-category-set": `已设为${detail?.part ?? ""}；题号与样式随之跟上`
+        "question-category-set": `已设为${detail?.part ?? ""}；题号与样式随之跟上`,
+        "fill-blank-needed": "请先选中同一段落里的文字，再点变填空"
       };
       const message = detail ? messages[detail.state] ?? null : null;
       if (message) setEditorNotice(message);
