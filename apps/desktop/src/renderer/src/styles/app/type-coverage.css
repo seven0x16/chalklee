@@ -1,0 +1,82 @@
+.chalklee-type-coverage {
+  display: flex; flex-direction: column; gap: 12px; width: min(720px, calc(100vw - 48px)); max-height: min(720px, calc(100vh - 48px));
+  box-sizing: border-box; padding: 18px 20px 16px; outline: 0;
+  color: var(--cm-ui-text); background: var(--cm-ui-surface); border: 0.5px solid var(--cm-ui-border); border-radius: 14px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / .22); font-size: var(--cm-font-size-body);
+}
+.chalklee-type-coverage > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.chalklee-type-coverage h2 { margin: 0; color: var(--cm-ui-heading); font-size: var(--cm-font-size-title); font-weight: 600; }
+.chalklee-type-coverage-lead { margin: 4px 0 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-type-coverage-close {
+  flex: none; display: grid; place-items: center; width: 26px; height: 26px;
+  color: var(--cm-ui-muted); background: transparent; border: 0; border-radius: 7px; cursor: pointer;
+}
+.chalklee-type-coverage-close:hover { color: var(--cm-ui-text); background: var(--cm-ui-fill); }
+
+/* One tile per type, zeros kept so the gaps are as visible as the rest. */
+.chalklee-type-coverage-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; margin: 0; }
+.chalklee-type-coverage-counts > div {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 6px 8px;
+  border-radius: 8px; box-shadow: inset 0 0 0 0.5px var(--cm-ui-border); font-size: var(--cm-font-size-small);
+}
+.chalklee-type-coverage-counts > div[data-zero] { opacity: .45; }
+.chalklee-type-coverage-counts span { color: var(--cm-ui-muted); }
+.chalklee-type-coverage-counts strong { color: var(--cm-ui-heading); font-variant-numeric: tabular-nums; }
+
+.chalklee-type-coverage-questions { margin: 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-type-coverage-assign { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--cm-font-size-small); }
+.chalklee-type-coverage-assign > span { color: var(--cm-ui-muted); }
+.chalklee-type-coverage-assign > button {
+  height: 24px; padding: 0 10px; color: var(--cm-theme-accent-ink); background: var(--cm-ui-fill);
+  border: 0.5px solid var(--cm-ui-border); border-radius: 999px; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-type-coverage-assign > button:hover { background: var(--cm-ui-selected-bg); }
+
+/* 让 AI 再看一遍：规则看编号和标点，AI 连上下文一起看，判过的行照它改建议。 */
+.chalklee-type-coverage-ai-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.chalklee-type-coverage-ai-row > small { flex: 1 1 220px; min-width: 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); line-height: 1.5; }
+.chalklee-type-coverage-ai {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+  color: var(--cm-theme-accent-ink); background: var(--cm-ui-fill); border: 0.5px solid var(--cm-ui-border);
+  border-radius: 999px; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-type-coverage-ai:hover { background: var(--cm-ui-selected-bg); }
+
+.chalklee-type-coverage-list {
+  display: flex; flex-direction: column; gap: 2px; min-height: 0; margin: 0; padding: 0 2px 0 0;
+  overflow: auto; list-style: none;
+}
+.chalklee-type-coverage-list > li {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 62px 44px; align-items: center; gap: 10px;
+  padding: 6px 8px; border-radius: 8px;
+}
+.chalklee-type-coverage-list > li:hover { background: var(--cm-ui-fill); }
+.chalklee-type-coverage-list > li[data-skipped] { opacity: .45; }
+.chalklee-type-coverage-list label { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; }
+.chalklee-type-coverage-list input[type=checkbox] { flex: none; margin: 0; accent-color: var(--cm-theme-accent-strong); }
+.chalklee-type-coverage-words { overflow: hidden; color: var(--cm-ui-text); text-overflow: ellipsis; white-space: nowrap; }
+.chalklee-type-coverage-reason { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); white-space: nowrap; }
+/* AI 的把握：够稳的只是一句话，拿不准的泛红，老师一眼看见哪几行要自己看。 */
+.chalklee-type-coverage-confidence {
+  margin-left: 6px; padding: 0 4px; color: var(--cm-ui-muted); background: var(--cm-ui-fill);
+  border-radius: 4px; font-size: var(--cm-font-size-small); font-weight: 500; font-variant-numeric: tabular-nums;
+}
+.chalklee-type-coverage-confidence[data-low] { color: var(--cm-ui-danger); background: color-mix(in srgb, var(--cm-ui-danger) 12%, transparent); }
+.chalklee-type-coverage-value { color: var(--cm-theme-accent-ink); font-size: var(--cm-font-size-small); white-space: nowrap; }
+.chalklee-type-coverage-list > li > button {
+  height: 22px; padding: 0 6px; color: var(--cm-theme-accent-ink); background: transparent; border: 0;
+  border-radius: 4px; font: inherit; font-size: var(--cm-font-size-small); cursor: pointer;
+}
+.chalklee-type-coverage-list > li > button:hover { background: var(--cm-ui-selected-bg); }
+.chalklee-type-coverage-empty { margin: 0; padding: 14px 0; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+
+.chalklee-type-coverage > footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.chalklee-type-coverage > footer > .chalklee-type-coverage-notice { margin-right: auto; color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
+.chalklee-type-coverage > footer > button:not(.chalklee-type-coverage-close) {
+  height: 30px; padding: 0 14px; color: var(--cm-ui-text); background: var(--cm-ui-fill);
+  border: 0.5px solid var(--cm-ui-border); border-radius: 8px; font: inherit; cursor: pointer;
+}
+.chalklee-type-coverage > footer > .is-primary { color: var(--cm-theme-on-accent); background: var(--cm-theme-accent-strong); border-color: transparent; }
+.chalklee-type-coverage button:disabled { opacity: .45; cursor: default; }
+
+@media print { .chalklee-type-coverage { display: none !important; } }

@@ -56,6 +56,8 @@ export function installBrowserApi() {
     onConversionPreparation: () => () => {}, reportConversionPreparation: () => {}, conversionPreparationReady: () => {},
     fetchRemoteImage: async () => ({ ok: false, reason: "浏览器中不能转换原稿。" }),
     getConversionRules: () => invoke("conversion:rules"), saveConversionRules: rules => invoke("conversion:save-rules", rules),
+    // 浏览器里没有模型通道：段落类型清单在这一步只能靠规则，别的话照实说。
+    classifyBlocks: () => Promise.reject(new Error("识别段落类型要在 ChalkLee 桌面应用里用，浏览器中只能用规则。")),
     previewRuleConversion: (sourcePath, rules, joined) => invoke("conversion:rule-preview", sourcePath, rules, joined),
     endRuleConversionPreview: () => invoke("conversion:rule-preview-end"), onRuleConversionPreviewProgress: () => () => {},
     // The browser asks before leaving a page with unsaved edits by itself.

@@ -101,6 +101,8 @@ import type { ChalkLeeNamedBoxStyle } from "../shared/document/boxStyleCheck";
 import { AssistantService } from "./agent/assistant/service";
 import { AssistantUiBridge } from "./agent/assistant/uiBridge";
 import { normalizeAssistantSendRequest, type AssistantUiReply } from "../shared/agent/assistant";
+import { classifyChalkLeeBlocks } from "./ai/blockTypes";
+import type { ChalkLeeTypeAskRequest } from "../shared/ai/blockTypes";
 import type { AppToolHost, PluginInstallResult, PluginPageRequest } from "./agent/tools/toolKit";
 import type { PluginCapabilityHost } from "./plugins/capabilities";
 import { BUILTIN_PLUGINS } from "./plugins/builtin";
@@ -1147,6 +1149,8 @@ function registerIpc(): void {
     return { snapshot, file };
   });
   handleDesktop("ai:settings", () => getAiSettings("conversion"));
+  // 段落类型识别：问的是一份清单里的几段，回的只是类型；窗口关了或模型迟迟不回，就不必再等。
+  handleDesktop("ai:classify-blocks", (_event, request: ChalkLeeTypeAskRequest) => classifyChalkLeeBlocks(request, AbortSignal.timeout(150_000)));
   handleDesktop("ai:test", async () => (await testAiCredentials([await getAiCredentials()])).message);
   handleDesktop("ai:import", async (event, input: PreparedImport) => {
     if (!workspaceRoot) throw new Error("请先打开工作区。");
