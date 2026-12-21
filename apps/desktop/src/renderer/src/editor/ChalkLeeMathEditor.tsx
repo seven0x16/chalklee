@@ -180,7 +180,7 @@ const structures = [
 const symbols = [
   ["正负", "\\pm", "±"], ["乘号", "\\times", "×"], ["除号", "\\div", "÷"], ["不等于", "\\ne", "≠"],
   ["小于等于", "\\le", "≤"], ["大于等于", "\\ge", "≥"], ["圆周率", "\\pi", "π"], ["度", "^{\\circ}", "°"],
-  ["无穷大", "\\infty", "∞"], ["箭头", "\\to", "→"],
+  ["无穷大", "\\infty", "∞"], ["箭头", "\\to", "→"], ["空格", "\\quad", "␣"],
   ["阿尔法", "\\alpha", "α"], ["贝塔", "\\beta", "β"], ["西塔", "\\theta", "θ"], ["德尔塔", "\\Delta", "Δ"],
   ["角", "\\angle", "∠"], ["垂直", "\\perp", "⊥"], ["平行", "\\parallel", "∥"], ["属于", "\\in", "∈"],
   ["求和", "\\sum_{#?}^{#?}", "∑"], ["积分", "\\int_{#?}^{#?}", "∫"]
@@ -342,7 +342,7 @@ function MathEditorPanel({ initialLatex, inline, inserting, readDraftRef, getAnc
       </button>)}
     </div>
     <div className="chalklee-math-symbols" role="group" aria-label="常用数学符号">
-      {symbols.slice(0, symbolsOpen ? symbols.length : 10).map(([label, latex, glyph]) => <button key={label} type="button" aria-label={`插入${label}`} title={label}
+      {symbols.slice(0, symbolsOpen ? symbols.length : 11).map(([label, latex, glyph]) => <button key={label} type="button" aria-label={`插入${label}`} title={label}
         onMouseDown={event => event.preventDefault()} onClick={() => insert(latex)}>{glyph}</button>)}
       <button type="button" className="chalklee-math-more-symbols" aria-label={symbolsOpen ? "收起更多符号" : "更多数学符号"} aria-expanded={symbolsOpen}
         onMouseDown={event => event.preventDefault()} onClick={() => setSymbolsOpen(!symbolsOpen)}><ChevronDown size={14} /></button>
@@ -545,7 +545,7 @@ function InlineMathSession({ editor, sessionKey, initialLatex, editing, replaced
       {structures.map(item => <button key={item.label} type="button" className="chalklee-inline-math-structure" aria-label={`插入${item.label}`} title={item.label}
         onClick={() => insert(item.latex)}><span aria-hidden="true" dangerouslySetInnerHTML={{ __html: item.markup }} /></button>)}
       <span className="chalklee-inline-math-bar-divider" aria-hidden="true" />
-      {symbols.slice(0, symbolsOpen ? symbols.length : 10).map(([label, latex, glyph]) => <button key={label} type="button" aria-label={`插入${label}`} title={label}
+      {symbols.slice(0, symbolsOpen ? symbols.length : 11).map(([label, latex, glyph]) => <button key={label} type="button" aria-label={`插入${label}`} title={label}
         onClick={() => insert(latex)}>{glyph}</button>)}
       <button type="button" className="chalklee-inline-math-more" aria-label={symbolsOpen ? "收起更多符号" : "更多数学符号"} title={symbolsOpen ? "收起" : "更多符号"} aria-expanded={symbolsOpen}
         onClick={() => setSymbolsOpen(!symbolsOpen)}><ChevronDown size={15} strokeWidth={1.9} /></button>

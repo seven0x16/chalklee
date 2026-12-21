@@ -82,7 +82,7 @@
 .chalklee-math-structures > button > span:last-child { color: var(--cm-ui-muted); font-size: var(--cm-font-size-small); }
 .chalklee-math-structures > button:last-child > span:first-child { font-size: var(--cm-font-size-body); }
 .chalklee-math-structures > button:hover { border-color: var(--cm-ui-border-strong); }
-.chalklee-math-symbols { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 3px; }
+.chalklee-math-symbols { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
 .chalklee-math-symbols > button { height: 30px; font: 19px/1 "Times New Roman", serif; }
 .chalklee-math-symbols .chalklee-math-more-symbols { color: var(--cm-ui-muted); font: inherit; }
 .chalklee-math-more-symbols[aria-expanded="true"] svg { transform: rotate(180deg); }
