@@ -214,8 +214,8 @@ const pluginStore = new PluginStore(path.join(app.getPath("userData"), "plugins"
 /** Plugins with a save dialog open; each waits for the teacher before asking again. */
 const pluginsSaving = new Set<string>();
 let pluginHandlers: ReturnType<typeof registerPluginHandlers> | null = null;
-/** ⌘K file filter, ⌘, settings and ⌘N new ChalkLee: the app's window-wide shortcuts. */
-const APP_SHORTCUT_KEYS = new Set(["k", ",", "n"]);
+/** ⇧⌘F file filter, ⌘, settings and ⌘N new ChalkLee: the app's window-wide shortcuts. */
+const APP_SHORTCUT_KEYS = new Set(["f", ",", "n"]);
 /** A teacher reads a plugin's permissions at their own pace. */
 const PLUGIN_REVIEW_TIMEOUT_MS = 10 * 60_000;
 const renderHtmlPage = async (file: string, screens?: number[], steps?: HtmlPageStep[], services = currentWorkspace()) => {
@@ -692,7 +692,10 @@ function createWindow(): void {
   // while editing keys such as copy, paste and undo stay with the page.
   mainWindow.webContents.on("before-input-event", (event, input) => {
     const contents = mainWindow?.webContents;
-    if (!contents || input.type !== "keyDown" || !(input.meta || input.control) || !APP_SHORTCUT_KEYS.has(input.key.toLowerCase())) return;
+    if (!contents || input.type !== "keyDown" || !(input.meta || input.control)) return;
+    const key = input.key.toLowerCase();
+    // The file filter is ⇧⌘F: a bare ⌘F stays with the page's own find.
+    if (!APP_SHORTCUT_KEYS.has(key) || (key === "f" && !input.shift)) return;
     if (!contents.focusedFrame || !(currentWorkspace().htmlPages.isPageUrl(contents.focusedFrame.url) || pluginServer.isPluginUrl(contents.focusedFrame.url))) return;
     event.preventDefault();
     const init = { key: input.key, metaKey: input.meta, ctrlKey: input.control, shiftKey: input.shift, altKey: input.alt, bubbles: true, cancelable: true };

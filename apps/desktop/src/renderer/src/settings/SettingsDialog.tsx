@@ -265,7 +265,7 @@ export function SettingsDialog({ workspaceRoot = null, initialPage = "general", 
       onContextMenu={inputMenu.onContextMenu}
       onKeyDown={event => {
       if (inputMenu.onKeyDown(event)) return;
-      // App shortcuts (⌘K, ⌘N…) must not act on the workspace behind the dialog; text editing keys keep their defaults.
+      // App shortcuts (⇧⌘F, ⌘N…) must not act on the workspace behind the dialog; text editing keys keep their defaults.
       if (event.metaKey || event.ctrlKey) event.stopPropagation();
       if (event.key === "Escape" && !event.nativeEvent.isComposing && !composing.current) {
         event.preventDefault(); event.stopPropagation();

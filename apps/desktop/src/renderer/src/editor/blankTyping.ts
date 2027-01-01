@@ -237,6 +237,15 @@ export const chalkLeeMakeBlankLabel = (state: EditorState | undefined) => state 
   : !state || state.selection.empty ? "填空线"
   : chalkLeeCanMakeBlank(state) ? "选中内容变填空" : "填空线仅支持同一段里的文字和公式";
 
+/** 填空线的快捷键，按本机写法显示。 */
+export const chalkLeeBlankShortcut = () => typeof window !== "undefined" && window.chalkLee?.platform === "darwin" ? "⌘K" : "Ctrl+K";
+
+/** What the toolbar button says with its shortcut, when pressing it does something. */
+export const chalkLeeBlankButtonLabel = (state: EditorState | undefined) => {
+  const label = chalkLeeMakeBlankLabel(state);
+  return state && chalkLeeCanMakeBlank(state) ? `${label}（${chalkLeeBlankShortcut()}）` : label;
+};
+
 /** The words and formulas selected as a line's answer, its formulas in $…$; null where anything else is selected. */
 function writtenAnswer(doc: ProseMirrorNode, from: number, to: number): string | null {
   const parts: (string | { latex: string })[] = [];
@@ -400,6 +409,9 @@ export const ChalkLeeBlankTypingExtension = Extension.create({
   name: "chalkLeeBlankTyping",
   // Ahead of the question authoring handlers, which leave these keys alone beside a blank.
   priority: 1_300,
+  addKeyboardShortcuts() {
+    return { "Mod-k": () => makeChalkLeeBlank(this.editor.view) };
+  },
   addProseMirrorPlugins: () => [new Plugin<ChalkLeeBlankCaret | null>({
     key: caretKey,
     state: {

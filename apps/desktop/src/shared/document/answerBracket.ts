@@ -32,6 +32,9 @@ export interface AnswerBracketSpot {
 }
 
 const EMPTY = /[（(][\s\u3000]*[)）]/g;
+/** The empty answer brackets written in a line, such as （　　）, where they stand in its words. */
+export const chalkLeeEmptyAnswerBrackets = (text: string) =>
+  [...text.matchAll(EMPTY)].map(match => ({ from: match.index!, to: match.index! + match[0].length }));
 const FILLED = /[（(][\s\u3000]*([A-H](?:[\s\u3000、，,]*[A-H]){0,3}|[√×✓✗✔✘])[\s\u3000]*[)）]/g;
 const WRITTEN_IN_TEX = /[（(]\s*(?:\\q?quad\s*)+[)）]/;
 const ENDS = new RegExp(`^[\\s\\u3000]*[。．.，,；;：:？?！!]*[\\s\\u3000${ANSWER_BRACKET_PICTURE}]*`);

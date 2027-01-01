@@ -12,6 +12,7 @@ import type { ChalkLeeEditorLayout } from "./layoutAppearance";
 import { chalkLeeInlineProseEdit } from "./paragraphEdits";
 import { onlyQuestionNumbersChanged } from "./questionNumberStep";
 import { chalkLeeQuestionTypeMark, chalkLeeQuestionTypeMarks } from "./questionTypeMarks";
+import { insertChalkLeeChoiceBracket } from "./answerBracketInsertion";
 
 /**
  * Where the paper prints the bracket its choice and 判断 questions are answered in, and the room inside it when it is
@@ -329,6 +330,9 @@ const printsLetters = (mark: Decoration) => Boolean((mark as unknown as { type: 
 
 export const ChalkLeeAnswerBracketExtension = Extension.create({
   name: "chalkLeeAnswerBrackets",
+  addKeyboardShortcuts() {
+    return { "Mod-Shift-k": () => insertChalkLeeChoiceBracket(this.editor.view) };
+  },
   addProseMirrorPlugins: () => [new Plugin<BracketState>({
     key: bracketsKey,
     state: {
