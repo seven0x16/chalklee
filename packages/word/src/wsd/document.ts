@@ -1,6 +1,8 @@
 import { rowRule } from "./rowRules";
 import { pictures } from "./pictures";
-import { defaultPage, paragraph, type TextStyle, type WordAsset, type WordCanvasAnchor, type WordDocument, type WordInline, type WordParagraph, type WordBlock, type WordPrintMathRun } from "../model";
+import { defaultPage, paragraph, type TextStyle, type WordCanvasAnchor, type WordDocument, type WordInline, type WordParagraph, type WordBlock, type WordPrintMathRun } from "../model";
+import { WsdAssets } from "./assets";
+import { checkWsdSize, WsdAssetLimitError } from "./limits";
 import { characterStyles, paperSettings, printColor, printTypography } from "./styles";
 import { readFootnote } from "./notes";
 import { Numbering } from "./numbering";
@@ -17,7 +19,7 @@ import { readColumns } from "./columns";
 import { canvasTable, compactCell, dataTableEnd, finishTableText, framedTableEnd, isTableAnchor, positionTable, readTable, setCellTabs, type TableTextPart } from "./table";
 import { Binary, bookmarkEnd, frameEnd, isCanvas, nextDrawing, readBoxHeader, readCanvasAnchor, readLine } from "./binary";
 import { answerPitch, answerSpaces, blankPitch, defaultTextSize, paperScale, paragraphLength, paragraphMetrics, printTabs, questionBefore, type AnswerSpace } from "./metrics";
-import { draw, drawingTheme, masterLayers, type DrawingStyles, type Thumbnail } from "./drawing";
+import { draw, drawingTheme, masterLayers, type DrawingStyles, type PictureCache, type Thumbnail } from "./drawing";
 import { appendEquation, readEquation } from "./formula";
 
 const invalid = "这份 EE 文档的格式暂不支持或文件不完整。可以在 EE 中导出为 PDF 后再转换。";
@@ -95,7 +97,11 @@ function readDocument(data: Binary): WordDocument {
   }
   if (sequence) {
     try { return readContent(data, directory, sequence); }
-    catch { /* Retry only from an independent record boundary. */ }
+    catch (error) {
+      // Retrying the same artwork at another record boundary cannot
+      // recover memory and can incorrectly drop parts of a valid page.
+      if (error instanceof WsdAssetLimitError) throw error;
+    }
   }
   // Two layouts share this version tag. The older writer omitted the
   // answer space directory and the extra byte on marked paragraphs.
@@ -107,7 +113,7 @@ function readDocument(data: Binary): WordDocument {
     const pages = pageSequence(previous, sheet);
     if (pages) {
       try { return readContent(previous, sheet, pages); }
-      catch { /* Recovery still uses the declared version. */ }
+      catch (error) { if (error instanceof WsdAssetLimitError) throw error; }
     }
   }
   if (data.byte(11) === 1 && !hasLegacyPrintRecord(data)) throw new RangeError();
@@ -187,11 +193,11 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
   const frame = sheet && paper.find(m =>
     Math.abs(m.page.width - sheet.width * paperScale) < 1 && Math.abs(m.page.height - sheet.height * paperScale) < 1);
   const canvasSize = sheet && frame ? { ...sheet, left: frame.page.left / paperScale, top: frame.page.top / paperScale } : sheet;
-  const blocks: WordBlock[] = [], assets: WordAsset[] = [];
+  const blocks: WordBlock[] = [], store = new WsdAssets(), assets = store.items;
   const numbering = new Numbering();
   let noteNumber = 0;
   let guide = false, topic = false;
-  let totalBytes = 0, previousType = 0;
+  let slideNumber = 0, previousType = 0;
   let pendingChoice: { mark: Extract<WordInline, { kind: "text" }>; answer: string } | undefined;
   const flushChoice = () => {
     if (!pendingChoice) return;
@@ -216,10 +222,11 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
     block.id = "ee-" + (blocks.length + 1);
     blocks.push(block);
   };
+  const pictureCache: PictureCache = new WeakMap();
   const embedded = (start: number, limit: number, stream: "inline" | "floating") => {
     if (!isCanvas(data, start)) return;
     try {
-      const art = draw(data, start, limit, images, drawingStyles, { stream, slide });
+      const art = draw(data, start, limit, images, drawingStyles, { stream, slide, pictureCache });
       if (art && !art.incomplete) return { end: art.end, origin: art.origin, contour: art.contour, inlines: () => addDrawing(art) };
     } catch { /* Fall back to bounded records for unsupported drawing families. */ }
   };
@@ -244,8 +251,15 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
       const width = drawingPage ? paperWidth * scale : drawing.width;
       const height = drawingPage ? paperHeight * scale : drawing.height;
       const frameInset = drawingPage && drawing.frameInset ? drawing.frameInset * scale : undefined;
-      if ((totalBytes += asset.bytes.length) > 64 * 1024 * 1024) throw new RangeError();
-      result.push({ kind: "image", asset: assets.push(asset) - 1, width, height, frameInset,
+      const index = store.add(asset);
+      // Only cache accepted renderings, using the document's shared bytes.
+      if (drawing.picture) {
+        const { bitmap, frame } = drawing.picture;
+        let frames = pictureCache.get(bitmap);
+        if (!frames) pictureCache.set(bitmap, frames = new Map());
+        frames.set(frame, assets[index]);
+      }
+      result.push({ kind: "image", asset: index, width, height, frameInset,
         printBaseline: drawing.baseline, alt: graphic ? "EE 图形页" : "EE 插图" });
     }
     if (!drawing || drawing.incomplete) {
@@ -330,7 +344,7 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
       if (master && thumbnails.length) {
         master.slides = thumbnails.map(({ drawing, page, name }) => {
           const { width, height } = page;
-          return { blocks: [{ ...paragraph("ee-slide-" + assets.length), styleId: "ee-page", printPageName: name, inlines: addDrawing(drawing), style: { after: 0 } }],
+          return { blocks: [{ ...paragraph("ee-slide-" + ++slideNumber), styleId: "ee-page", printPageName: name, inlines: addDrawing(drawing), style: { after: 0 } }],
             page: { width, height, left: 0, right: 0, top: 0, bottom: 0 }, header: [], footer: [], fullPageImages: true };
         });
       }
@@ -938,13 +952,16 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
   if (!allGraphic && !records?.some(record => record.graphic) && (!blocks.length || (blocks.length === 1 && blocks[0].kind !== "table" &&
     blocks[0].inlines.every(item => item.kind === "image" || item.kind === "text" && item.text.startsWith("[待核对]"))))) {
     const layers = records ? [] : masterLayers(data, starts[0], directory?.after);
-    if (masters && (!blocks.length || records)) {
-      const forms = formSections(data, masters, layers, images, assets, totalBytes,
+    if (masters && (!blocks.length || records && assets.length === 1)) {
+      // Render into a separate pool: the optional title becomes part of
+      // the first sheet, and a failed form keeps the original body intact.
+      const sheets = new WsdAssets();
+      const forms = formSections(data, masters, layers, images, sheets,
         (records?.[0].firstNumber ?? data.word(starts[0] - 71)) || 1, centered,
-        blocks[0]?.kind === "paragraph" ? blocks[0] : undefined);
+        blocks[0]?.kind === "paragraph" ? { block: blocks[0], asset: assets[0] } : undefined);
       if (forms) {
         warnings.add("EE 图形页按原稿纸张显示，字体和图形位置可能与原稿不同。");
-        return { format: "wsd", sections: forms, assets, warnings: [...warnings] };
+        return { format: "wsd", sections: forms, assets: sheets.items, warnings: [...warnings] };
       }
     }
     for (const [index, { start, end }] of layers.entries()) {
@@ -964,9 +981,9 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
   const last = blocks.at(-1);
   if (last?.kind === "paragraph" && !last.pageBreakAfter) last.style.after = 0;
   if (masters && (!allGraphic || masters.some(master => master.slides))) {
-    const printed = textSections(data, masters, starts, offsets, blocks, images, assets, totalBytes);
+    const printed = textSections(data, masters, starts, offsets, blocks, images, store);
     if (printed) {
-      decorateSections(data, printed.sections, assets, sheetStyles, fontBoundary ?? 0, defaults, images, printed.masters);
+      decorateSections(data, printed.sections, store, sheetStyles, fontBoundary ?? 0, defaults, images, printed.masters);
       warnings.add("EE 原稿的字体、分页和插图位置可能与原稿不同。");
       return { format: "wsd", sections: printed.sections, assets, printTypography: typography, warnings: [...warnings] };
     }
@@ -1000,12 +1017,12 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
     Object.assign(page, { width: Math.round(sheet.width * scale), height: Math.round(sheet.height * scale), left: 0, right: 0, top: 0, bottom: 0 });
   }
   const fallbackSections = [{ blocks, page, header: [], footer: [] }];
-  if (hasMasters && fontBoundary) decorateSections(data, fallbackSections, assets, sheetStyles, fontBoundary, defaults, images);
+  if (hasMasters && fontBoundary) decorateSections(data, fallbackSections, store, sheetStyles, fontBoundary, defaults, images);
   return { format: "wsd", sections: fallbackSections, assets, warnings: [...warnings] };
 }
 
 export function parseWsd(bytes: Uint8Array): WordDocument {
-  if (bytes.length > 64 * 1024 * 1024) throw new Error("目前支持 64 MB 以内的 EE 原稿。");
+  checkWsdSize(bytes.length);
   const data = new Binary(bytes);
   if (bytes.length < 64 || bytes[0] !== 0 || String.fromCharCode(...bytes.subarray(1, 8)) !== "WSTUDIO") throw new Error(invalid);
   // A 32-bit version is followed by independent document options. The
@@ -1017,5 +1034,8 @@ export function parseWsd(bytes: Uint8Array): WordDocument {
     if (!data.legacyPages && !data.firstSlides && (data.int(8) < 0x0107000d || bytes[8] < 0x0d || bytes[8] > 0x2d)) throw new Error(invalid);
   } else if (bytes[11] !== 2 || bytes[8] < 0x2e || (bytes[8] > 0x37 && !data.extendedPictures)
     || data.int(bytes.length - 8) !== bytes.length || data.int(bytes.length - 4) !== -1) throw new Error(invalid);
-  try { return readDocument(data); } catch { throw new Error(invalid); }
+  try { return readDocument(data); } catch (error) {
+    if (error instanceof WsdAssetLimitError) throw error;
+    throw new Error(invalid);
+  }
 }

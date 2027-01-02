@@ -1,5 +1,6 @@
 import { paragraph, type WordAsset, type WordBlock, type WordPaperLayer, type WordParagraph, type WordSection } from "../model";
 import { StyleReader } from "./styleReader";
+import type { WsdAssets } from "./assets";
 import { columnTrack } from "./columns";
 import { drawEdge, edgeStyles } from "./edge";
 import { defaultTextSize, paperScale } from "./metrics";
@@ -183,15 +184,15 @@ function legacyForms(masters: SectionMaster[], layers: Layer[], firstNumber: num
  * coordinates survive conversion. Publish assets only after all sheets
  * have been read, including an optional title from the first column. */
 export function formSections(data: Binary, masters: SectionMaster[], layers: Layer[],
-  images: Map<number, WordAsset>, assets: WordAsset[], bytes: number, firstNumber: number, centered: ReadonlySet<number>,
-  title?: WordParagraph) {
+  images: Map<number, WordAsset>, assets: WsdAssets, firstNumber: number, centered: ReadonlySet<number>,
+  title?: { block: WordParagraph; asset: WordAsset }, sectionIndex = 0) {
   const bound = masters.every(m => m.record);
-  if (title && (!bound || assets.length !== 1 || title.inlines.length !== 1 || title.inlines[0].kind !== "image")) return;
-  const sheets = bound ? boundForms(masters, firstNumber, title && { block: title, asset: assets[0] })
+  if (title && (!bound || title.block.inlines.length !== 1 || title.block.inlines[0].kind !== "image")) return;
+  const sheets = bound ? boundForms(masters, firstNumber, title)
     : legacyForms(masters, layers, firstNumber);
   if (!sheets?.length || bound && !sheets.some(s => s.artwork?.layers.length || s.artwork?.fills.length)) return;
-  const sections: WordSection[] = [], rendered: WordAsset[] = [];
-  const base = title ? 0 : assets.length;
+  const sections: WordSection[] = [];
+  const start = assets.items.length;
   let last = -1;
   for (const [index, { master, layer, page, number, artwork }] of sheets.entries()) {
     if (last < index) {
@@ -208,8 +209,7 @@ export function formSections(data: Binary, masters: SectionMaster[], layers: Lay
       artwork.fills.push({ brush: 0xffffffff, alpha: 1 });
     }
     const art = draw(data, layer?.start ?? 0, layer?.end ?? 0, images, master.styles, { artwork, master: { page, number, last: sheets[last].number, centered } });
-    if (!art || art.incomplete) return;
-    if ((bytes += art.asset.bytes.length) > 64 * 1024 * 1024) throw new RangeError();
+    if (!art || art.incomplete) { assets.rollback(start); return; }
     const { width, height } = page;
     let section = sections.at(-1);
     if (!section || section.page.width !== width || section.page.height !== height) {
@@ -217,12 +217,10 @@ export function formSections(data: Binary, masters: SectionMaster[], layers: Lay
         blocks: [], header: [], footer: [] };
       sections.push(section);
     }
-    const asset = base + rendered.push(art.asset) - 1;
-    section.blocks.push({ ...paragraph("ee-form-" + asset), styleId: "ee-page", style: { after: 0 }, pageBreakBefore: !!section.blocks.length,
+    const asset = assets.add(art.asset);
+    section.blocks.push({ ...paragraph(`ee-form-${sectionIndex}-${index}`), styleId: "ee-page", style: { after: 0 }, pageBreakBefore: !!section.blocks.length,
       inlines: [{ kind: "image", asset, width: art.width, height: art.height, alt: "EE 图形页" }] });
   }
-  if (title) assets.length = 0;
-  assets.push(...rendered);
   return sections;
 }
 
@@ -236,7 +234,7 @@ function runningText(record: PageRecord | undefined, previous: PageRecord["heade
 /** A master can occur several times. Render its artwork once, after the
  * body, so a damaged or oversize background cannot displace illustrations. */
 export function textSections(data: Binary, sections: SectionMaster[], starts: number[], offsets: number[],
-  blocks: WordBlock[], images: Map<number, WordAsset>, assets: WordAsset[], bytes: number) {
+  blocks: WordBlock[], images: Map<number, WordAsset>, assets: WsdAssets) {
   const cache = new Map<string, WordSection["paperArt"]>();
   const pairs = new Map<string, WordSection["printPair"]>();
   const result: WordSection[] = [], used: SectionMaster[] = [];
@@ -267,11 +265,9 @@ export function textSections(data: Binary, sections: SectionMaster[], starts: nu
     }
     if (!body.length) {
       if (master.record) {
-        const start = assets.length;
         const centered = new Set([...(master.styles.paragraphs ?? [])].flatMap(([key, style]) => style.align === "center" ? [key] : []));
-        const forms = formSections(data, [master], [], images, assets, bytes, master.record.firstNumber || 1, centered);
+        const forms = formSections(data, [master], [], images, assets, master.record.firstNumber || 1, centered, undefined, index);
         for (const section of forms ?? []) { result.push(section); used.push(master); }
-        for (let i = start; i < assets.length; i++) bytes += assets[i].bytes.length;
       }
       continue;
     }
@@ -287,9 +283,10 @@ export function textSections(data: Binary, sections: SectionMaster[], starts: nu
         try {
           drawing = draw(data, layer?.start ?? 0, layer?.end ?? 0, images, styles, { artwork, master: { page: pageBounds, fields } });
         } catch { return; }
-        if (!drawing || bytes + drawing.asset.bytes.length > 64 * 1024 * 1024) return;
-        bytes += drawing.asset.bytes.length;
-        return { asset: assets.push(drawing.asset) - 1, fields };
+        if (!drawing) return;
+        const asset = assets.tryAdd(drawing.asset);
+        if (asset !== undefined) return { asset, fields };
+        styles.warnings?.add("插图数据量较大，部分 EE 页面背景未能显示。");
       };
       const render = (layer: Layer | undefined, part: "primary" | "cover" | "facing", flip = false) => {
         const paper = record?.[part];
@@ -349,12 +346,11 @@ export function textSections(data: Binary, sections: SectionMaster[], starts: nu
 
 /** Paragraph graphics belong to the document's style sheet, even when
  * no master matches. Add them after all illustrations and page layers. */
-export function decorateSections(data: Binary, sections: WordSection[], assets: WordAsset[],
+export function decorateSections(data: Binary, sections: WordSection[], assets: WsdAssets,
   sheet: { edgeStart: number; inks: Map<number, number>; edges?: ReturnType<typeof edgeStyles> }, limit: number,
   fallback: DrawingStyles, images: Map<number, WordAsset>, masters?: SectionMaster[]) {
   const edges = sheet.edges ?? edgeStyles(data, sheet.edgeStart, limit, images);
   const { inks } = sheet;
-  let bytes = assets.reduce((n, asset) => n + asset.bytes.length, 0);
   const decorations = new Map<number, number>();
   for (const [index, section] of sections.entries()) {
     const { blocks: body, page } = section;
@@ -381,10 +377,9 @@ export function decorateSections(data: Binary, sections: WordSection[], assets: 
       if (width > page.width || height > page.height / 2 || width < 1 || height < 1) continue;
       const ref = key * 65536 + id;
       if (!decorations.has(ref)) {
-        if (bytes >= 64 * 1024 * 1024) continue;
-        const art = drawEdge(edge, styles, images);
-        bytes += art.bytes.length;
-        decorations.set(ref, bytes <= 64 * 1024 * 1024 ? assets.push(art) - 1 : -1);
+        const asset = assets.tryAdd(drawEdge(edge, styles, images));
+        if (asset === undefined) styles.warnings?.add("插图数据量较大，部分 EE 段落装饰未能显示。");
+        decorations.set(ref, asset ?? -1);
       }
       const asset = decorations.get(ref)!;
       if (asset < 0) continue;

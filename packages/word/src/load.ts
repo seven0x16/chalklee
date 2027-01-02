@@ -1,11 +1,13 @@
 import type { WordBlock, WordDocument } from "./model";
 import type { PreviewReply } from "./previewTransfer";
+import { checkWsdSize } from "./wsd/limits";
 
 /** One worker per open preview, terminated on success, failure, cancellation or timeout. Source bytes stay owned by the tab. */
 export async function loadWord(data: ArrayBuffer, signal: AbortSignal, format: "word" | "wsd" = "word"): Promise<WordDocument> {
   if (signal.aborted) throw new DOMException("已关闭预览", "AbortError");
   const label = format === "wsd" ? "EE" : "Word";
-  if (data.byteLength > 64 * 1024 * 1024) throw new Error(`目前支持 64 MB 以内的 ${label} 原稿。`);
+  if (format === "wsd") checkWsdSize(data.byteLength);
+  else if (data.byteLength > 64 * 1024 * 1024) throw new Error("目前支持 64 MB 以内的 Word 原稿。");
   if (typeof Worker === "undefined") {
     if (format === "wsd") return (await import("./wsd/document")).parseWsd(new Uint8Array(data));
     const { parseWord } = await import("./parse");
