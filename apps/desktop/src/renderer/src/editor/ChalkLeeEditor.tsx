@@ -3,7 +3,7 @@ import { splitChalkLeeQuestionRegionMarkerPaste } from "./extensions/regionMarke
 import { paperPasteSource, pastePaperSource } from "./paperPaste";
 import { withSourceFormulas } from "./formulaSource";
 import { keptPageHeading } from "../../../shared/conversion/tasks";
-import { chalkLeeCanMakeBlank, chalkLeeMakeBlankLabel, makeChalkLeeBlank } from "./blankTyping";
+import { chalkLeeBlankButtonLabel, chalkLeeCanMakeBlank, makeChalkLeeBlank } from "./blankTyping";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "./boldToggle";
 import { CHALKLEE_CROP_IMAGE_EVENT, CHALKLEE_IMAGE_BACKGROUND_EVENT, CHALKLEE_REPLACE_IMAGE_EVENT, syncChalkLeeImagePairPagination, type ChalkLeeImageBackgroundRequest } from "./imagePairs";
 import { captureFigureInsertion, changeFigureBackgrounds, croppedFigure, figurePosition, insertFigures, pasteFigureFiles, replaceFigureAsset } from "./figureEditing";
@@ -5374,7 +5374,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const wavyActive = Boolean(caretPlaced && editor && chalkLeeUnderlineActive(editor, true));
   const emphasisActive = Boolean(caretPlaced && editor && chalkLeeEmphasisActive(editor));
   const blankOffered = Boolean(caretPlaced && editor && chalkLeeCanMakeBlank(editor.state));
-  const blankLabel = chalkLeeMakeBlankLabel(editor?.state);
+  const blankLabel = chalkLeeBlankButtonLabel(editor?.state);
   const additionalFontStyleActive = ["italic", "underline", "strike", "superscript", "subscript"].some(markActive) || emphasisActive;
   const activeLineHeight = activeBlock?.attrs.lineHeight == null
     ? ""

@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { Bold, ChevronDown, Highlighter, Italic, Plus, Redo2, Space, SpellCheck2, Strikethrough, Subscript as SubscriptIcon, Superscript as SuperscriptIcon, Underline as UnderlineIcon, Undo2 } from "lucide-react";
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
-import { chalkLeeCanMakeBlank, chalkLeeMakeBlankLabel, makeChalkLeeBlank } from "../editor/blankTyping";
+import { chalkLeeBlankButtonLabel, chalkLeeCanMakeBlank, makeChalkLeeBlank } from "../editor/blankTyping";
 import { chalkLeeBoldActive, chalkLeeToggleBold } from "../editor/boldToggle";
 import { insertTableAtCaret } from "../editor/caretInsertions";
 import { ChalkLeeInsertGrid, chalkLeeMenuGridKeyTarget } from "../editor/ChalkLeeInsertGrid";
@@ -115,7 +115,7 @@ export function QuestionCardToolbar({ editor, label = "题目编辑工具栏", i
         {MARKS.map(({ mark, label, Icon }) => (
           <ToolbarButton key={mark} label={label} active={markActive(editor, mark)} onClick={() => toggleMark(editor, mark)}><Icon size={15} /></ToolbarButton>
         ))}
-        <ToolbarButton label={chalkLeeMakeBlankLabel(editor.state)} active={false} disabled={!chalkLeeCanMakeBlank(editor.state)} onClick={() => makeChalkLeeBlank(editor.view)}><Space size={15} /></ToolbarButton>
+        <ToolbarButton label={chalkLeeBlankButtonLabel(editor.state)} active={false} disabled={!chalkLeeCanMakeBlank(editor.state)} onClick={() => makeChalkLeeBlank(editor.view)}><Space size={15} /></ToolbarButton>
       </div>
       <i className="chalklee-toolbar-separator" aria-hidden="true" />
       <div className="chalklee-toolbar-group chalklee-toolbar-color-group">

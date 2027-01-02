@@ -1389,7 +1389,8 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
   useEffect(() => {
     if (documentOnly) return;
     const focusTreeFilter = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLocaleLowerCase() !== "k") return;
+      // ⇧⌘F / Ctrl+Shift+F; a key the editor or a dialog already took is left alone.
+      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.altKey || event.defaultPrevented || event.key.toLocaleLowerCase() !== "f") return;
       event.preventDefault();
       showTreeFilterRef.current();
     };
@@ -1397,7 +1398,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
     return () => window.removeEventListener("keydown", focusTreeFilter);
   }, [documentOnly]);
 
-  // The filter lives in the file sidebar, which mounts in the same render that ⌘K opens it.
+  // The filter lives in the file sidebar, which mounts in the same render that ⇧⌘F opens it.
   useEffect(() => {
     if (!treeFilterFocus) return;
     treeFilterInputRef.current?.focus();
@@ -5396,7 +5397,7 @@ export function App({ documentOnly = false }: { documentOnly?: boolean }) {
                   >
                     {anyTreeExpanded ? <ListChevronsDownUp size={15} /> : <ListChevronsUpDown size={15} />}
                   </button>
-                  <button ref={treeFilterToggleRef} type="button" title="搜索文件名和备注（⌘K）" aria-label="搜索文件名和备注" aria-keyshortcuts="Meta+K" disabled={!workspace} onClick={openTreeFilter}><Search size={15} /></button>
+                  <button ref={treeFilterToggleRef} type="button" title={`搜索文件名和备注（${window.chalkLee.platform === "darwin" ? "⇧⌘F" : "Ctrl+Shift+F"}）`} aria-label="搜索文件名和备注" aria-keyshortcuts={window.chalkLee.platform === "darwin" ? "Meta+Shift+F" : "Control+Shift+F"} disabled={!workspace} onClick={openTreeFilter}><Search size={15} /></button>
                 </div>
               </div>}
               {workspace ? (
