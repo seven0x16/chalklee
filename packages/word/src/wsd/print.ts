@@ -102,6 +102,16 @@ function textPitch(block: WordParagraph, print: NonNullable<WordParagraph["print
   if (block.optionStarts && !print.mathRuns && block.inlines.every(node => node.kind === "text")) {
     return rowPitch(block.textStyle.size ?? size, pitch, print.leading, block.textStyle.font);
   }
+  // A plain CJK line uses the same font above and below the baseline.
+  // Snap those distances separately. A marker or mixed run can supply
+  // different limits, so leave its interval to the mixed layout.
+  const face = print.font.font;
+  if (face && block.styleId === "ee-prose" && !block.marker && !print.mathRuns && block.inlines.length &&
+      block.inlines.every(node => node.kind === "text" && !node.style.font && !node.style.size &&
+        !node.style.vertical && !node.style.offset && /^[\p{Script=Han}\u3000-\u303f\uff01-\uff5e“”‘’…—①-⑳]+$/u.test(node.text))) {
+    const interval = runPitch(block.textStyle.size ?? size, pitch, print.leading, face, false, false);
+    if (interval !== undefined) return interval;
+  }
   const grid = 64 * paperScale;
   return Math.floor(pitch / grid + 1e-8) * grid;
 }

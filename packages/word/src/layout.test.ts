@@ -205,6 +205,22 @@ describe("independent Word layout", () => {
     expect(22 + parseFloat(tab.style.width) + 60).toBeCloseTo(299.5);
   });
 
+  it.each([false, true])("aligns the entire inline picture including margins (wrapped: %s)", wrapped => {
+    const { document } = parseHTML('<html><body><p data-word-tabs="[]"><span><span data-word-tab="true" data-word-right-tab=""></span></span><img></p></body></html>');
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("getComputedStyle", () => ({ marginLeft: "1px", marginRight: "2px" }));
+    const p = document.querySelector("p")!, tab = p.querySelector<HTMLElement>("[data-word-tab]")!;
+    const origin = wrapped ? 20 : 130;
+    p.getBoundingClientRect = () => ({ left: 0, width: 300 } as DOMRect);
+    tab.getBoundingClientRect = () => ({ left: wrapped ? 280 : origin, bottom: 30 } as DOMRect);
+    Object.defineProperty(document, "createRange", { value: () => ({
+      setStartAfter() {}, setEnd() {},
+      getClientRects() { return [{ left: origin + 1, right: origin + 101, top: wrapped ? 35 : 0, height: 30 }]; }
+    }) });
+    alignTabs(document.body);
+    expect(origin + parseFloat(tab.style.width) + 1 + 100 + 2).toBeCloseTo(299.5);
+  });
+
   it("places cover artwork at the paper edge and centers footer textboxes within margins", () => {
     const page = { ...defaultPage(), width: 794, height: 1122, left: 120, right: 120 };
     expect(drawingPosition({ relative: "column", offset: -120 }, 794, page, false, 120)).toBe(0);

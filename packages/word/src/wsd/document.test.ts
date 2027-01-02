@@ -330,10 +330,12 @@ describe("EE originals", () => {
     expect(doc.sections.map(s => Math.round(s.page.height))).toEqual([1020, 1123, 1123]);
     expect(doc.sections.map(s => s.blocks.length)).toEqual([1, 1, 1]);
     expect(doc.sections[0].blocks[0]).toMatchObject({ print: { blankLines: 1 } });
-    expect(doc.assets).toHaveLength(5);
+    expect(doc.assets).toHaveLength(4);
     const cover = doc.sections[0].paperArt!;
     expect(cover.first).toBeDefined();
-    expect(new Set([cover.first!.asset, cover.odd!.asset, cover.even!.asset]).size).toBe(3);
+    // The cover and the odd page use identical grid artwork.
+    expect(cover.first!.asset).toBe(cover.odd!.asset);
+    expect(cover.even!.asset).not.toBe(cover.odd!.asset);
     const art = doc.sections[1].paperArt!;
     expect(art.mirror).toBe(true);
     expect(art.first).toBeUndefined();
@@ -1036,7 +1038,8 @@ describe("EE originals", () => {
       ...u16(0x330f), 207,16,7,132,255,255, ...u16(0xff01), ...Array(6).fill(0), ...i32(80), 0, ...u16(1), ...i32(1),
       ...u16(0x4701), 0, ...u16(2), ...i32(2000), ...i32(100), ...i32(9000), ...i32(8000), 100
     ];
-    const cell = [...u16(0), ...i32(1), ...line("\x08\x08", [...drawing, ...drawing]),
+    const other = [...drawing.slice(0, -5), ...i32(7000), 100];
+    const cell = [...u16(0), ...i32(1), ...line("\x08\x08", [...drawing, ...other]),
       ...u16(0), ...u16(50), ...u16(100), ...i32(0), 0, ...u16(65535), 0,0,0, ...i32(0), ...u16(1), ...u16(1), ...u16(0)];
     const table = [...u16(type), ...i32(1), ...u16(1), ...u16(1), ...cell, ...u16(65535)];
     const caption = [...u16(0), ...i32(3), ...Buffer.from("甲\x06乙", "utf16le"), ...u16(2), ...u16(1), ...table];
@@ -1062,7 +1065,7 @@ describe("EE originals", () => {
     const parsed = parseWsd(input);
     expect(parsed.sections[0].blocks).toMatchObject([
       { kind: "table", align: "right", printAnchor: { x: -5078 }, rows: [[{ blocks: [{ inlines: [
-        { text: "左" }, { kind: "image", asset: 0 }, { text: "中" }, { kind: "image", asset: 1 }, { text: "右" }
+        { text: "左" }, { kind: "image", asset: 0 }, { text: "中" }, { kind: "image", asset: 0 }, { text: "右" }
       ] }] }]] },
       { inlines: [{ text: "接下文" }] }
     ]);

@@ -33,12 +33,15 @@ const connector = (kind: number, tag: number) => kind === 0x3a03 && (tag >= 0x90
 /** Keep the labels of a child drawing in the same document as its parent.
  * The only vector sources here are our own canvases and metafile renderers.
  * Each placement needs its own namespace for clips, filters and patterns. */
-function pictureElement(asset: WordAsset, key: number | "title", x: number, y: number, width: number, height: number, stretch = false) {
+function pictureElement(asset: WordAsset | null, key: number | "title", x: number, y: number, width: number, height: number, stretch = false) {
   const box = () => `x="${x}" y="${y}" width="${width}" height="${height}"`;
+  // A lone bitmap can defer its data URI until the whole frame is known.
+  // NUL cannot occur in the generated XML or in a data URI.
+  const href = () => asset ? imageSource(asset) : "\0";
   const image = () => stretch
-    ? `<image preserveAspectRatio="none" ${box()} href="${imageSource(asset)}"/>`
-    : `<image href="${imageSource(asset)}" ${box()}/>`;
-  if (asset.mime !== "image/svg+xml") return image();
+    ? `<image preserveAspectRatio="none" ${box()} href="${href()}"/>`
+    : `<image href="${href()}" ${box()}/>`;
+  if (asset?.mime !== "image/svg+xml") return image();
   const svg = new TextDecoder().decode(asset.bytes);
   if (!svg.includes("<text") && !svg.includes("data-chalklee-math=")) return image();
   const header = svg.slice(0, svg.indexOf(">") + 1);
@@ -67,7 +70,7 @@ function pictureElement(asset: WordAsset, key: number | "title", x: number, y: n
 /** Only the first two points bound the picture on paper. The third
  * packs the left/right and top/bottom crop in ten-thousandths of the
  * original image. Keep the original pixels, including on mirrored axes. */
-function placedPicture(asset: WordAsset, key: number, [x, y]: Point, [x2, y2]: Point, crop?: Point) {
+function placedPicture(asset: WordAsset | null, key: number, [x, y]: Point, [x2, y2]: Point, crop?: Point) {
   const width = Math.abs(x2 - x), height = Math.abs(y2 - y);
   const flip = x2 < x || y2 < y;
   const leftEdge = flip ? 0 : x, topEdge = flip ? 0 : y;
@@ -181,7 +184,10 @@ type MasterSheet = { page: WordPageSettings } & (
   | { number: number; last: number; centered: ReadonlySet<number> }
 );
 
+export type PictureCache = WeakMap<WordAsset, Map<string, WordAsset>>;
+
 interface DrawOptions {
+  pictureCache?: PictureCache;
   sheet?: { width: number; height: number; left?: number; top?: number };
   artwork?: PageArtwork;
   cursor?: { end: number };
@@ -321,6 +327,7 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
   const svg: string[] = [];
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity, incomplete = false;
   let budget = 100_000, pictureBytes = 0;
+  let bitmap: WordAsset | undefined;
   let glyph: string | undefined, glyphStyle: TextStyle | undefined;
   const layers = artwork?.layers ?? [{ start, end }];
   let owner: Layer | undefined;
@@ -569,18 +576,28 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
     const tag = data.word(payload), shapeFlags = data.int(at + 2);
     try {
       let shape = "", m: Matrix;
-      // Constraint handles have no ink. Their positions are already reflected
-      // in the vertices of the associated paths.
-
+      // Constraint handles have no ink. Most do not affect the frame.
       if (data.word(at) === 0x3a08 && (tag & 0xfe00) === 0x7000) {
         if (sequential) {
-          matrix();
-          points();
+          const transform = matrix(), handles = points();
           if (tag !== 0x7001 && tag !== 0x7002) {
             if (tag < 0x7101 || tag > 0x710d) throw new RangeError();
             take(word() * 8);
             if (tag === 0x7106) take(16); // bounds for two-axis movement
-            if (tag === 0x7108) take(24);
+            if (tag === 0x7108) {
+              take(12); // angular positions
+              const x = int(), y = int(), radius = int();
+              // A standalone rotation control reserves its circular path
+              // in the inline canvas. A group uses its own visible bounds.
+              if (!group && options.stream === "inline" && radius > 0 && handles.length === 1 &&
+                  Math.abs(Math.hypot(handles[0][0] - x, handles[0][1] - y) - radius) <= 1) {
+                const [cx, cy] = apply(transform, [x, y]);
+                const [a, b, c, d] = transform;
+                const dx = radius * Math.hypot(a, c), dy = radius * Math.hypot(b, d);
+                include(identity, [cx - dx, cy - dy]);
+                include(identity, [cx + dx, cy + dy]);
+              }
+            }
             if (tag === 0x7109) take(8);
             if (tag >= 0x710a && tag <= 0x710c) take(4);
           }
@@ -964,7 +981,9 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
             }
           }
           if (placement) {
-            shape = adjustedPicture(placedPicture(asset, at, pts[0], second, pts[2]), placement.adjustments, styles, "photo" + at,
+            const defer = alone && options.pictureCache && options.stream && !artwork && !placement.adjustments && asset.mime !== "image/svg+xml";
+            if (defer) bitmap = asset;
+            shape = adjustedPicture(placedPicture(defer ? null : asset, at, pts[0], second, pts[2]), placement.adjustments, styles, "photo" + at,
               placement.adjustments ? imagePixels(asset) : undefined);
           } else {
             shape = pictureElement(asset, at, x, y, second[0] - x, second[1] - y, !!master);
@@ -1056,7 +1075,14 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
   // Keep the viewport proportional to the native frame. Rounding a thin
   // strip's two dimensions separately introduces visible side gutters.
   const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${w*scale*3}" height="${h*scale*3}" viewBox="${left-pad} ${top-pad} ${w} ${h}" stroke-linejoin="round">${svg.join("")}</svg>`;
-  return { asset: { bytes: new TextEncoder().encode(source), mime: "image/svg+xml" }, width, height, end,
+  // Compare the complete frame before expanding a repeated photograph.
+  const cached = bitmap && options.pictureCache?.get(bitmap)?.get(source);
+  const asset = cached ?? {
+    bytes: new TextEncoder().encode(bitmap ? source.replace("\0", imageSource(bitmap)) : source),
+    mime: "image/svg+xml"
+  };
+  return { asset, width, height, end,
+    picture: bitmap && !cached ? { bitmap, frame: source } : undefined,
     contour,
     origin: translation && { x: Math.round(left - pad + translation.x), y: Math.round(top - pad + translation.y) },
     baseline, frameInset: insets && Math.max(0, Math.min(insets[0], insets[2])) * paperScale,
