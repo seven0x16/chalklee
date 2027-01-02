@@ -15,6 +15,17 @@ export function imageCrop(node: XmlNode, ref: XmlNode): WordImageCrop | undefine
   return { left, top, right, bottom };
 }
 
+/** Round the two edges independently, keeping the same source pixels in preview and import. */
+export function wordImageCropRect(width: number, height: number, crop?: WordImageCrop) {
+  if (!crop) return { x: 0, y: 0, width, height };
+  const x = Math.round(width * crop.left), y = Math.round(height * crop.top);
+  return {
+    x, y,
+    width: Math.max(1, Math.round(width * (1 - crop.right)) - x),
+    height: Math.max(1, Math.round(height * (1 - crop.bottom)) - y)
+  };
+}
+
 /** VML stores display size in physical units, independently of the embedded bitmap's resolution. */
 function lengthPx(value: string | undefined): number | undefined {
   const match = value?.trim().match(/^([+\-]?(?:\d+(?:\.\d*)?|\.\d+))(pt|px|in|cm|mm|pc)?$/i);

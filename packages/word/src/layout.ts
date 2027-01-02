@@ -1,4 +1,5 @@
 import { assetUrl, type WordAssetUrls } from "./assetUrls";
+import { createPreviewCrops, setPreviewCrop } from "./previewCrops";
 import type { WordInline, WordParagraph } from "./model";
 import { paragraphText, type TextStyle, type WordAnchorAxis, type WordBlock, type WordDocument, type WordDrawing, type WordPageSettings, type WordTabStop, type WordNumberFormat } from "./model";
 import { createWordBandWindow, paragraphLines, paragraphPageCut, type LineBand, type ParagraphBox, type WordBandWindow } from "./pagination";
@@ -91,10 +92,7 @@ function renderImage(inline: Extract<WordInline, { kind: "image" | "image-placeh
   if (inline.kind === "image") {
     (el as HTMLImageElement).src = assetUrl(urls, inline.asset) ?? "";
     (el as HTMLImageElement).alt = inline.alt;
-    if (inline.crop) {
-      const { top, right, bottom, left } = inline.crop;
-      el.style.setProperty("object-view-box", `inset(${top * 100}% ${right * 100}% ${bottom * 100}% ${left * 100}%)`);
-    }
+    if (inline.crop) setPreviewCrop(el as HTMLImageElement, inline.asset, inline.crop);
   } else {
     el.className = "chalk-word-image-placeholder"; el.setAttribute("role", "img");
     el.setAttribute("aria-label", `${inline.alt}未显示`); el.title = `${inline.alt}未显示`;
@@ -624,14 +622,17 @@ export async function layoutWord(model: WordDocument, host: HTMLElement, urls: W
   const partCache = new WeakMap<WordBlock[], Map<string, MeasuredPart>>();
   const empty: WordBlock[] = [];
   const prepareLineSpacing = createLineSpacingResolver();
+  const prepareCrops = model.format === "docx" ? createPreviewCrops(model.assets, signal) : undefined;
   async function mountFlow(flow: HTMLElement, grid?: WordPageSettings["grid"], append = false) {
     const groups = model.format === "wsd" && options.onProgress ? deferredTableRows(flow) : [];
     await sizeFlow(flow, grid, () => append ? host.append(flow) : host.replaceChildren(flow));
     for (const { table, group } of groups) await sizeFlow(group, grid, () => table.append(group));
   }
   async function sizeFlow(flow: HTMLElement, grid: WordPageSettings["grid"] | undefined, mount: () => void) {
-    await Promise.all(Array.from(flow.querySelectorAll("img")).map(img =>
-      img.decode().catch(() => { warnings.add("有配图未能显示"); })));
+    const images = Array.from(flow.querySelectorAll("img"));
+    await Promise.all(images.map(img => img.decode().catch(() => { warnings.add("有配图未能显示"); })));
+    signal.throwIfAborted();
+    if (prepareCrops) await prepareCrops(images);
     signal.throwIfAborted();
     // Prepare line spacing before the first layout for fonts already available.
     const resolvePendingSpacing = prepareLineSpacing(flow, grid);

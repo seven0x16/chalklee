@@ -19,7 +19,7 @@ import { hasVisibleImagePixels } from "../../../shared/conversion/imageVisibilit
 import { imagePointsPerPixel } from "../../../shared/conversion/imageResolution";
 
 import { parseMarkdownDocument } from "../../../shared/markdown/document";
-import { parseWsd } from "@chalklee/word";
+import { parseWsd, wordImageCropRect } from "@chalklee/word";
 import { eeBodyPageNumbers } from "./eePageFields";
 import { parseLatexDocument } from "../../../shared/latex/document";
 import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from "../../../shared/conversion/prepareWord";
@@ -251,13 +251,8 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
     try {
       image.src = url;
       await image.decode(); check();
-      // Crop at source resolution before limiting the output size. Round both edges
-      // to pixel boundaries so that hidden lettering cannot bleed into the figure.
-      const { crop } = asset;
-      const x = crop ? Math.round(image.naturalWidth * crop.left) : 0;
-      const y = crop ? Math.round(image.naturalHeight * crop.top) : 0;
-      const sourceWidth = crop ? Math.max(1, Math.round(image.naturalWidth * (1 - crop.right)) - x) : image.naturalWidth;
-      const sourceHeight = crop ? Math.max(1, Math.round(image.naturalHeight * (1 - crop.bottom)) - y) : image.naturalHeight;
+      // Crop at source resolution before limiting the output size.
+      const { x, y, width: sourceWidth, height: sourceHeight } = wordImageCropRect(image.naturalWidth, image.naturalHeight, asset.crop);
       // A vector form can contain fine lettering across an entire sheet.
       // Rasterize it once at print resolution, bounded like a printed figure.
       const paper = asset.mime === "image/svg+xml" ? sheet : undefined;
@@ -267,7 +262,7 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
       canvas.height = Math.max(1, Math.round((paper?.heightPt ?? sourceHeight) * scale));
       const context = canvas.getContext("2d")!;
       if (role === "formula-preview") { context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); }
-      if (crop) context.drawImage(image, x, y, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
+      if (asset.crop) context.drawImage(image, x, y, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
       else context.drawImage(image, 0, 0, canvas.width, canvas.height);
       // Inspect at original resolution: downsampling can erase a small real mark.
       // An animation's lettering may be outside the initial viewport or white on a transparent layer.
