@@ -73,6 +73,8 @@ export interface ImportUnit {
       runsOver?: boolean; opensFlush?: boolean; frames?: ImportPageFrame[] } };
   /** Source content is fixed and must be referenced; includes recognized PDF content. */
   nativeReferences?: boolean;
+  /** The source's editable paragraph and character formatting can be kept. */
+  wsd?: boolean;
   /** Paragraphs explicitly identified as prose by the original. */
   proseRefs?: string[];
   /** Numbered prompts identified by the original, even when two sections start with identical words. */

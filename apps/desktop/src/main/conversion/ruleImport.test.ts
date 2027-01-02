@@ -3,9 +3,11 @@ import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createChalkLeeArchive, readChalkLeeArchive } from "@chalklee/format";
+import { createChalkLeeArchive, readChalkLeeArchive, type ChalkLeeQuestionNode } from "@chalklee/format";
 import { chalkLeeQuestionNumbers } from "../../shared/document/numbering";
-import { defaultPage, paragraph, type WordBlock, type WordParagraph } from "@chalklee/word";
+import { defaultPage, paragraph, parseWsd, writeWsd, type WordBlock, type WordParagraph } from "@chalklee/word";
+import { createEmptyChalkLeeDocument } from "../../shared/document/newDocument";
+import { createChalkLeeWsd } from "../../shared/document/wsdExport";
 
 vi.mock("electron", () => ({ nativeImage: { createFromDataURL: vi.fn() } }));
 vi.mock("../settings/ai", () => ({ getAiCredentials: vi.fn(async () => { throw new Error("converting by rules asks no model"); }) }));
@@ -23,6 +25,7 @@ let root = "";
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = ""; });
 
 describe("EE native paragraph roles", () => {
+  const noImage = async () => { throw new Error("Unexpected image"); };
   it("carries the original vector drawing and editable labels from prose and table cells through a save", async () => {
     root = await realpath(await mkdtemp(path.join(tmpdir(), "chalklee-drawing-")));
     const signal = new AbortController().signal;
@@ -71,6 +74,103 @@ describe("EE native paragraph roles", () => {
   }
   const row = (text: string, styleId = "ee-prose", marker?: string): WordParagraph => ({
     ...paragraph(text), styleId, marker, inlines: [{ kind: "text", text, style: {} }]
+  });
+
+  it("restores collected solutions to numbered questions and their parts before producing a student version", async () => {
+    const doc = createEmptyChalkLeeDocument("练习");
+    let serial = 0;
+    const id = () => "n" + ++serial;
+    const p = (text: string) => ({ type: "paragraph" as const, attrs: { id: id() }, content: [{ type: "text" as const, text }] });
+    const q = (prompt: string, answer: string, note?: string): ChalkLeeQuestionNode => ({
+      type: "question", attrs: { id: id(), number: { mode: "auto" }, note }, content: [
+        { type: "questionStem", attrs: { id: id() }, content: [p(prompt)] },
+        { type: "questionAnswer", attrs: { id: id(), origin: "ai" }, content: [p(answer)] },
+        { type: "questionAnalysis", attrs: { id: id() }, content: [p("推导过程")] }
+      ]
+    });
+    doc.content.content = [q("请计算结果。", "正确结果", "课堂提示"), {
+      type: "questionGroup", attrs: { id: id(), number: { mode: "auto" } }, content: [
+        { type: "questionMaterial", attrs: { id: id() }, content: [p("共同材料")] },
+        { type: "subQuestionList", attrs: { id: id() }, content: [q("求和。", "第一小问答案"), q("求差。", "第二小问答案")] }
+      ]
+    }];
+    const original = await readChalkLeeArchive(await createChalkLeeArchive(doc, []));
+    const bytes = await createChalkLeeWsd(original, { version: "teacher", solutionPlacement: "end", notes: true }, noImage);
+    const decoded = parseWsd(bytes).sections[0].blocks;
+    const before = structuredClone(decoded);
+    const blocks = await readEe(decoded);
+    expect(decoded).toEqual(before);
+    const solution = (text: string) => ({ type: "question", content: [{ type: "questionStem" },
+      { type: "questionAnswer", attrs: { origin: "ai" }, content: [{ content: [{ text }] }] }, { type: "questionAnalysis" }] });
+    expect(blocks).toMatchObject([{ ...solution("正确结果"), attrs: { note: "课堂提示" } },
+      { type: "questionGroup", content: [{ type: "questionMaterial" },
+        { type: "subQuestionList", content: [solution("第一小问答案"), solution("第二小问答案")] }] }]);
+    doc.content.content = blocks;
+    const converted = await readChalkLeeArchive(await createChalkLeeArchive(doc, []));
+    const student = Buffer.from(await createChalkLeeWsd(converted, { version: "student" }, noImage));
+    for (const text of ["正确结果", "推导过程", "课堂提示", "第一小问答案", "第二小问答案", "参考答案"])
+      expect(student.includes(Buffer.from(text, "utf16le"))).toBe(false);
+    for (const text of ["请计算结果", "共同材料", "求和", "求差"])
+      expect(student.includes(Buffer.from(text, "utf16le"))).toBe(true);
+  });
+
+  it("retains editable fields and hanging indents through rule conversion and removes embedded answers on student export", async () => {
+    const bytes = writeWsd({
+      width: 595, height: 842, margins: { left: 36, top: 36, right: 36, bottom: 36 },
+      columns: 1, gap: 0, size: 12, chinese: "宋体", latin: "Times New Roman"
+    }, [
+      { indentLeftPt: 36, firstLineIndentChars: -2, tabStops: [{ positionPt: 144, align: "right" }], parts: [
+        { text: "观察结果为", background: "#ffee88" }, { template: 0x10, mode: 60, slots: [[{ text: "负数" }]] },
+        { text: "，理由为" }, { template: 0x10, mode: 40, slots: [[]] }, { text: "。" }
+      ] },
+      { role: 8, number: 1, parts: [{ text: "计算得" }, { template: 0x10, mode: 50, slots: [
+        [{ template: 0x11, mode: 0, slots: [[{ text: "123" }], [{ text: "456" }]] }]
+      ] }, { text: "，符号为" }, { template: 0x10, mode: 30, slots: [[{ text: "正号" }]] }, { text: "。" }] }
+    ]);
+    const blocks = await readEe(parseWsd(bytes).sections[0].blocks);
+    expect(blocks[0]).toMatchObject({
+      attrs: { firstLineIndentChars: -2, firstLineIndentPt: -24, indentLeftPt: expect.closeTo(36, 0),
+        tabStops: [{ positionPt: 144, align: "right" }] },
+      content: [{ text: "观察结果为", marks: [{ type: "textStyle", attrs: { backgroundColor: "#ffee88" } }] },
+        { type: "blank", attrs: { widthPt: 72, answer: "负数" } }, { text: "，理由为" },
+        { type: "blank", attrs: { widthPt: 48 } }, { text: "。" }]
+    });
+    expect(blocks[1]).toMatchObject({ type: "question", content: [{ type: "questionStem" },
+      { type: "questionAnswer", content: [{ content: [{ type: "mathInline", attrs: { latex: "\\frac{123}{456}" } }] },
+        { content: [{ text: "正号" }] }] }] });
+    const doc = createEmptyChalkLeeDocument("填空");
+    doc.content.content = blocks;
+    const archive = await readChalkLeeArchive(await createChalkLeeArchive(doc, []));
+    for (const version of ["student", "teacher"] as const) {
+      const out = Buffer.from(await createChalkLeeWsd(archive, { version }, noImage));
+      for (const value of ["负数", "正号", "123", "456"])
+        expect(out.includes(Buffer.from(value, "utf16le"))).toBe(version === "teacher");
+      expect(out.includes(Buffer.from("观察结果为", "utf16le"))).toBe(true);
+    }
+  });
+
+  it("keeps the contrasting background of a repeated header and the ruling on a three-line table", async () => {
+    const doc = createEmptyChalkLeeDocument("统计");
+    const styles = [{ look: "header" as const, color: "#244f85", filled: true },
+      { look: "threeLine" as const, color: "#2f396d", lineWidthPt: 1 }];
+    doc.content.content = styles.map((style, i) => ({
+      type: "table", attrs: { id: "t" + i, widthPt: 240, style },
+      content: [["项目", "得分"], ["甲班", "82"], ["乙班", "90"]].map((values, y) => ({
+        type: "tableRow", attrs: { id: "r" + i + y, repeatAsHeader: !y },
+        content: values.map((text, x) => ({ type: "tableCell", attrs: { id: "c" + i + y + x },
+          content: [{ type: "paragraph", attrs: { id: "p" + i + y + x }, content: [{ type: "text", text }] }] }))
+      }))
+    }));
+    const archive = await readChalkLeeArchive(await createChalkLeeArchive(doc, []));
+    const bytes = await createChalkLeeWsd(archive, {}, noImage);
+    const tables = (await readEe(parseWsd(bytes).sections[0].blocks)).filter(b => b.type === "table");
+    expect(tables[0].attrs.style).toMatchObject({ header: "row", headerFill: "#244f85" });
+    const header = tables[0].content[0];
+    expect(header.attrs.repeatAsHeader).toBe(true);
+    expect(header.content[0].content[0]).toMatchObject({ content: [{ text: "项目", marks: expect.arrayContaining([
+      { type: "textStyle", attrs: expect.objectContaining({ color: "#ffffff" }) }
+    ]) }] });
+    expect(tables[1].attrs.style).toMatchObject({ look: "threeLine", color: "#2f396d", lineWidthPt: expect.closeTo(1, 1) });
   });
 
   it("preserves a grid between two paragraphs of a cell, including its spans and column proportions", async () => {

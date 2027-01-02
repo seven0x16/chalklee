@@ -37,6 +37,10 @@ export function literal(text: string, face?: WordPrintMathRun["face"]): Expressi
   // previous index. An invisible mo would still add operator spacing.
   if (text === "\u200b") return { latex: "{}", ml: '<mspace width="0em"/>' };
   if (text === "\t" || text === "\uef02") return { latex: "\\quad ", ml: '<mspace width="1em"/>' };
+  if (text === "\u2003") return { latex: "\\quad", ml: '<mspace width="1em"/>' };
+  if (text === "\u2007") return { latex: "\\phantom{0}", ml: "<mphantom><mn>0</mn></mphantom>" };
+  if (text === "\u2009") return { latex: "\\,", ml: '<mspace width=".167em"/>' };
+  if (text === "\u00a0") return { latex: "~", ml: '<mspace width=".33em"/>' };
   if (text === "⎳") text = "∥";
   if (text === "⏊") text = "⊥";
   const latex = Array.from(text, c => mathCharacter(c)).join("").trimEnd();
@@ -67,9 +71,11 @@ function* tokens(data: Binary, text: string, run: number, styles?: DrawingStyles
   const unstyled = data.tabReferences ? /[\x04-\x08\t\n]/ : /[\x04-\x08]/;
   let remaining = 0, name = "", face: WordPrintMathRun["face"], inherit = false;
   let symbolFace: string | undefined;
-  const token = (value: string) => ({ value, face: inherit ? mathFace(value, styles?.typography) : face });
+  let upright: "mathrm" | "mathbf" | undefined;
+  const token = (value: string, command?: typeof upright) => ({ value, face: inherit ? mathFace(value, styles?.typography) : face, command });
   function* flush() {
     if (STANDARD_FUNCTIONS.has(name)) yield token(name);
+    else if (upright) yield token(name, upright);
     else for (const value of name) yield token(value);
     name = "";
   }
@@ -81,6 +87,9 @@ function* tokens(data: Binary, text: string, run: number, styles?: DrawingStyles
         remaining = data.word(run);
         const key = data.word(run + 2);
         face = styles?.math?.get(key);
+        const font = styles?.fonts.get(key);
+        upright = font?.font === "Cambria Math" && !font.italic && styles?.math?.has(key)
+          ? font.bold ? "mathbf" : "mathrm" : undefined;
         symbolFace = styles?.symbolFaces?.get(key);
         inherit = !face && !!styles?.math?.has(key) && !styles.fonts.get(key)?.font;
         run += 4;
@@ -141,6 +150,98 @@ function appendScript<T extends WordInline | Expression>(row: T[], previous: T |
 }
 
 const mathStart = '<math xmlns="http://www.w3.org/1998/Math/MathML">';
+
+// EE can interleave formula templates with ordinary character runs in
+// math mode. Keep those pieces separate for printing but let the editor
+// change a whole equation at once. EE also uses math mode for shortcuts
+// and Latin prose, so the mode alone is insufficient evidence.
+function editablePart(item: WordInline): Expression | undefined {
+  if (item.kind === "math" && item.latex && !item.printBlank && !/\p{Script=Han}/u.test(item.latex) && item.mathml.startsWith(mathStart))
+    return { latex: item.latex, ml: item.mathml.slice(mathStart.length, -7) };
+  if (item.kind !== "text" || item.printFrame || item.printChoice || item.printGlyph ||
+      item.noteRef || item.noteLabel) return;
+  const { style, text } = item;
+  if (style.hidden || style.underline || style.strike || style.background || style.emphasis || style.vertical ||
+      style.bold || style.color && style.color !== "#000000") return;
+  if (!/^[a-zA-Z0-9α-ωΑ-Ωϑϕϵϖϱ+=<>.,:(){}\[\]|/!°±×÷·′″‴−ℂℍℕℙℚℝℤ\u2190-\u22ff⌈⌉⌊⌋⟨⟩-]+$/u.test(text)) return;
+  const parts: Expression[] = [];
+  for (const part of text.split(/([a-zA-Z]+)/)) {
+    if (!part) continue;
+    if (!style.italic && STANDARD_FUNCTIONS.has(part)) parts.push(operator(0, 0, [], part));
+    else if (!style.italic && /[a-zA-Z]{2}/.test(part)) return;
+    else parts.push(literal(part));
+  }
+  return sequence(parts);
+}
+
+function stackedLimits(latex: string, ml: string) {
+  return /^<m(?:under|over|underover)>/.test(ml)
+    ? latex.replace(/^\\(?:sum|prod|coprod|bigcap|bigcup|lim)(?=[_^])/, "$&\\limits") : latex;
+}
+
+export function editableWsdInlines({ inlines: source, print }: WordParagraph): WordInline[] {
+  // A displayed operator may become an inline formula during conversion.
+  // Retain the original placement even when the destination changes mode.
+  const inlines = source.map(item => {
+    if (item.kind !== "math" || !item.latex) return item;
+    const latex = stackedLimits(item.latex, item.mathml.replace(/^<math[^>]*>/, ""));
+    return item.latex === latex ? item : { ...item, latex };
+  });
+  const runs = print?.mathRuns;
+  if (!runs?.some(run => run.formula || run.blank)) return inlines;
+  const output: WordInline[] = [];
+  const parts: Expression[] = [], originals: WordInline[] = [];
+  function flush() {
+    if (!parts.length) return;
+    const text = originals.map(i => i.kind === "text" ? i.text : " ").join("");
+    const prose = text.match(/[a-zA-Z]{3,}/g)?.some(word => !STANDARD_FUNCTIONS.has(word));
+    const equation = originals.some(i => i.kind === "math") ||
+      /[=<>±×÷−⌈⌉⌊⌋\u2190-\u22ff]/u.test(text) && /[\p{L}\d]/u.test(text);
+    const joined = equation && !prose && text.trim() ? sequence(parts) : undefined;
+    // An interval may mix round and square brackets. Count the entire
+    // expression, since a closing parenthesis can be the base of a power.
+    if (joined && (joined.latex.match(/[(\[]/g)?.length ?? 0) === (joined.latex.match(/[)\]]/g)?.length ?? 0)) {
+      const { latex, ml } = joined;
+      output.push({ kind: "math", latex, mathml: mathStart + ml + "</math>" });
+    } else for (const original of originals) output.push(original);
+    parts.length = originals.length = 0;
+  }
+  function add(item: WordInline, candidate: boolean) {
+    const part = candidate && editablePart(item);
+    if (part) { parts.push(part); originals.push(item); }
+    else { flush(); output.push(item); }
+  }
+  let index = 0;
+  inlines.forEach((item, inline) => {
+    while (index < runs.length && runs[index].inline < inline) index++;
+    if (item.kind !== "text" || runs[index]?.inline !== inline) return add(item, item.kind === "math");
+    let offset = 0;
+    while (runs[index]?.inline === inline) {
+      const run = runs[index++];
+      if (run.start < offset || run.end > item.text.length) continue;
+      // An empty native field is rendered as eight underscores. Keep the
+      // measured field separate from any punctuation sharing its text run.
+      if (run.blank) {
+        if (offset < run.start) add({ ...item, text: item.text.slice(offset, run.start) }, false);
+        add({ kind: "math", mathml: mathStart + "</math>", printBlank: run.blank, printSize: item.style.size }, false);
+        offset = run.end;
+        continue;
+      }
+      if (!run.formula) continue;
+      // A switch between a letter and a sign changes print faces, not expressions.
+      let end = run.end;
+      while (runs[index]?.inline === inline && runs[index].formula && runs[index].start === end)
+        end = runs[index++].end;
+      if (offset < run.start) add({ ...item, text: item.text.slice(offset, run.start) }, false);
+      add({ ...item, text: item.text.slice(run.start, end) }, true);
+      offset = end;
+    }
+    if (offset < item.text.length) add(offset ? { ...item, text: item.text.slice(offset) } : item, false);
+  });
+  flush();
+  return output;
+}
+
 export function appendEquation(inlines: WordInline[], equation: Equation, runs?: WordPrintMathRun[]) {
   let expr: Expression = equation;
   let printSize = equation.printSize;
@@ -264,6 +365,7 @@ function namedFunction(data: Binary, end: number, mode: number, variant: number,
 
 export function readEquation(data: Binary, at: number, depth = 0, styles?: DrawingStyles, paragraph?: WordParagraph): Equation {
   const eq = readExpression(data, at, depth, styles, paragraph);
+  if (depth) eq.latex = stackedLimits(eq.latex, eq.ml);
   // The template has a character style of its own. Nested templates
   // are sized by their enclosing slot's script and fraction metrics.
   if (!depth && styles && eq.plain === undefined && !eq.pageNumber) {
@@ -393,7 +495,12 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
       let nested: Equation | undefined;
       let bars = -1;
       const breaks: Expression[][] = [];
-      for (const { value: c, face } of tokens(data, line.text, run + line.text.length * 2, styles, structure)) {
+      const runs = run + line.text.length * 2;
+      for (const { value: c, face, command } of tokens(data, line.text, runs, styles, structure)) {
+        if (command) {
+          parts.push({ latex: "\\" + command + "{" + c + "}", ml: '<mi mathvariant="' + (command === "mathbf" ? "bold" : "normal") + '">' + c + "</mi>" });
+          continue;
+        }
         if (type === 0x1b && c === " ") { parts.push(digitSpace); continue; }
         if (structure && /^[a-z]$/i.test(c)) {
           parts.push({ latex: `\\mathrm{${c}}`, ml: `<mi mathvariant="normal">${c}</mi>` });
@@ -461,6 +568,13 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
         continue;
       }
       const value = breaks.length ? grid(breaks.map(row => [sequence(row)]), undefined, alignment[slot]) : sequence(parts);
+      // A single text run in an unbracketed formula can be a phonetic
+      // transcription. Its letters do not stand for separate variables.
+      if (type === 0x13 && !mode && !variant && count === 1 && rows === 1 && /^[\p{L}\p{M}〔〕 ]+$/u.test(line.text) &&
+          data.word(runs) === line.text.length && styles?.fonts.has(data.word(runs + 2)) && !styles.math?.has(data.word(runs + 2))) {
+        value.latex = "\\text{" + line.text + "}";
+        value.ml = "<mtext>" + escapeXml(line.text) + "</mtext>";
+      }
       if (structure && /^[A-Za-z]+$/.test(line.text)) value.latex = `\\mathrm{${line.text}}`;
       slots.push(value);
     }
@@ -569,7 +683,7 @@ function readExpression(data: Binary, at: number, depth: number, styles?: Drawin
     const script = top ? "sup" : "sub";
     if (!hasBase) return { ...value, end, script, lower };
     if (top && !bottom && b.latex === "\u20d7") return { ...accent(1, 0x40, a), end };
-    if (!top && bottom && a.latex === "\\lim") return { ...operator(0, 2, [b], "lim"), end };
+    if (!top && bottom && a.latex === "\\lim") return { ...operator(0, variant & 2 ? 2 : 8, [b], "lim"), end };
     if ((variant & 0x32) !== 2) return { ...attach(a, { ...value, end, script, lower }), end };
     if (/^-{2,}\\to$/.test(a.latex)) return { ...arrow(1, Number(top) + 2 * Number(bottom), cells.slice(1), a), end };
     const stack = boxStyles.every(style => !(style & 7)) ? ' data-ee-stack="full"' : "";

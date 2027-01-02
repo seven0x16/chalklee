@@ -110,7 +110,7 @@ npm run mcp:config
 | 转换要求：读取、保存，按要求整理文档 | `conversion_requirements` |
 | 重画模糊的题图，核对后采用 | `figure_redraw` |
 | 插件 | `plugins` |
-| 排版、页面预览和 PDF／Word 导出 | `document_style_read`、`document_style_update`、`document_preview`、`document_export` |
+| 排版、页面预览和 PDF／Word／EE 导出 | `document_style_read`、`document_style_update`、`document_preview`、`document_export` |
 | 转换原稿，用 ChalkLee 设置的文字识别读扫描页 | `conversion_guide`、`conversion_open`、`conversion_deliver`、`document_ocr` |
 
 文档工具的 `path` 是相对于当前资料文件夹的路径；`document_import.sourcePath` 指定要复制导入的本机文件。查看、编辑和导出不需要建立转换会话。
@@ -231,13 +231,16 @@ CSS 选择器只用[稳定标记](chalklee-format.md#稳定标记)。新写入�
 
 ### 导出
 
-`document_export` 把 PDF 或 Word 文档保存到文档所在的文件夹，重名不覆盖。题目备注默认不导出，`notes: true` 时带上。
+`document_export` 把 PDF、Word 或 EE 文档保存到文档所在的文件夹，重名不覆盖。题目备注默认不导出，`notes: true` 时带上。
 
-- `format` 默认为 `pdf`，传入 `docx` 导出 Word 文档。只有 PDF 支持 `pages`。
+- `format` 默认为 `pdf`，传入 `docx` 导出 Word 文档，传入 `wsd` 导出 EE 文档。只有 PDF 支持 `pages`。
+- 导出 EE 学生版时，将 `answers` 和 `analysis` 都设为 `false`。文件中不写入答案、解析、备注或仅用于这些内容的图片。
 - `answers` 和 `analysis` 控制是否导出答案与解析；`solutionPlacement` 默认为 `after-question`，放在每道题后，传入 `end` 时在卷末另页汇总，保留大题标题、题号和小题号。
 - 导出设置不改变文档和编辑区的显示状态。
 
 Word 保留结构化内容、基础文字格式、图片、表格、常见公式、页面设置、框（带边框的单元格）、页眉页脚和标题编号，不转换自定义 CSS、框的 `frame.design` 装饰和图片环绕，分页由 Word 自行决定；无法转换的公式保留原 LaTeX。
+
+EE 文档按 2.08 格式写入题号、选项、常用公式、图片、表格、分栏和基本页眉页脚。复杂图形保存为图片，暂不支持的公式保留为 LaTeX 文本。分页由 EE 决定。
 
 ## 转换原稿
 

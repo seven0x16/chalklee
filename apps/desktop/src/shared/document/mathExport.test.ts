@@ -33,7 +33,8 @@ it.each(["Word", "EE"])("keeps multiline steps editable in %s on their own and b
     expect(formula.kind, name).toBe("math");
     if (formula.kind === "math") {
       expect(formula.latex?.replace(/[\s&]/g, ""), name).toContain("x+1=2\\\\x=1");
-      expect(formula.latex, name).toContain("\\begin{matrix}");
+      const aligned = format === "EE" && !name.startsWith("gather");
+      expect(formula.latex, name).toContain(aligned ? "\\begin{array}{rl}" : "\\begin{matrix}");
     }
     if (i % 2) expect(words, name).toMatchObject({ kind: "text", text: "，得证" });
   }

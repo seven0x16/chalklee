@@ -1,5 +1,5 @@
 import { automaticTags, filterBlockTags, TagOptions } from "./automaticTags";
-import { WSD_EXPORT_ENABLED, parseOutputPageSelection, type PaperVersion } from "../../../shared/document/output";
+import { parseOutputPageSelection, type PaperVersion } from "../../../shared/document/output";
 import { partProgress } from "./conversionPlan";
 import { isConvertibleKind, isHtmlKind, isMarkdownKind } from "../../../shared/document/kinds";
 import { SKILLS_FOLDER, isSkillsFolder } from "../../../shared/skills";
@@ -935,11 +935,11 @@ export const DOCUMENT_TOOLS: ChalkLeeTool[] = [
   }),
   defineTool({
     name: "document_export", label: "导出文档", surfaces: BOTH, kind: "write", long: true,
-    description: `把 ChalkLee 导出为 ${WSD_EXPORT_ENABLED ? "PDF、Word（format:docx）或 EE（format:wsd）" : "PDF 或 Word（format:docx）"}，默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出题目下方的留白（空白和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出留白且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有留白的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。aiMarks 设为 false 时，AI 写、老师还没核对的答案和解析只写“答案”“解析”，不写“答案（AI）”，老师要把文档给别人、不要 AI 标记时用；文档中的标记不变。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。${WSD_EXPORT_ENABLED ? "EE 重新分页，复杂图形输出为图片，未支持的公式保留 LaTeX 文本。" : ""}`,
+    description: `把 ChalkLee 导出为 PDF、Word（format:docx）或 EE（format:wsd），默认 PDF，与工具栏使用相同的导出方式。保存在该文档所在文件夹，不覆盖已有文件。answers、analysis 控制是否保留答案和解析：学生版两者都设为 false，教师版保留默认 true。solutionPlacement 选 after-question 放在题后，或选 end 在卷末另页汇总，保留题号；默认放在题后。answerSpace 控制是否留出题目下方的留白（空白和空的作答横线），不填时与卷面相同：题后印着答案或解析时不留，学生版或答案解析放在卷末时留出；留出留白且题后不带答案解析时，解答题、计算题等要写过程的题在文档中没有留白的，导出时自动留出空白，不改文档。notes 控制是否带上老师写在题目下方的备注，默认不带，老师要求时设为 true；学生版不要带。aiMarks 设为 false 时，AI 写、老师还没核对的答案和解析只写“答案”“解析”，不写“答案（AI）”，老师要把文档给别人、不要 AI 标记时用；文档中的标记不变。未指定 name 时自动命名，如“期中（学生版）.docx”。包含已打开编辑器中未保存的修改。Word 保留内容和基础排版，自定义 CSS 不直接转为 Word 样式。EE 重新分页，复杂图形输出为图片，未支持的公式保留 LaTeX 文本。`,
     parameters: Type.Object({
       path: PathParam, answers: Type.Optional(Type.Boolean({ default: true })), analysis: Type.Optional(Type.Boolean({ default: true })),
       format: Type.Optional(Type.Union([
-        Type.Literal("pdf"), Type.Literal("docx"), ...(WSD_EXPORT_ENABLED ? [Type.Literal("wsd")] : [])
+        Type.Literal("pdf"), Type.Literal("docx"), Type.Literal("wsd")
       ], { default: "pdf" })),
       solutionPlacement: Type.Optional(Type.Union([Type.Literal("after-question"), Type.Literal("end")], { default: "after-question", description: "答案与解析放在每道题后，或在试卷末尾另页汇总" })),
       answerSpace: Type.Optional(Type.Boolean({ description: "留出题目下方的留白；不填时题后有答案或解析就不留" })),

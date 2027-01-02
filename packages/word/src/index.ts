@@ -5,5 +5,7 @@ export { parseWord } from "./parse";
 export { layoutWord, type ChalkWordLayout, type ChalkWordPage, type WordLayoutOptions, type WordPageBlock, type WordOutlineItem } from "./layout";
 export * from "./viewport";
 export { parseWsd } from "./wsd/document";
+export { checkWsdImageSize, WsdOutputSizeError } from "./wsd/limits";
+export { editableWsdInlines } from "./wsd/formula";
 export { drawMathLabel } from "./wsd/mathLabel";
 export { writeWsd, type WsdInline, type WsdParagraph, type WsdPaper, type WsdTable, type WsdText } from "./wsd/write";

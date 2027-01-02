@@ -1,11 +1,11 @@
 import {
   chalkLeeHeaderFooter, chalkLeeRunningLineFor, chalkLeeRunningLineVisible, chalkLeeRunningLook, chalkLeeRunningParts,
   chalkLeeQuestionLabelValue, chalkLeeAnswerLineRows, chalkLeeGraphicSvgFile, chalkLeeGroupContinuesNumbers, chalkLeePageSize, chalkLeeRedrawAtWidth,
-  chalkLeeStaticGraphicSvg, chalkLeeSvgWithText, isChineseFontFamily, isLatinFontFamily,
+  chalkLeeCssDeclarations, chalkLeeStaticGraphicSvg, chalkLeeSvgWithText, isChineseFontFamily, isLatinFontFamily,
   type ChalkLeeArchive, type ChalkLeeBlockNode, type ChalkLeeImageAttrs, type ChalkLeeInlineNode, type ChalkLeeQuestionGroupNode,
-  type ChalkLeeQuestionNode, type ChalkLeeTableNode
+  type ChalkLeeParagraphAttrs, type ChalkLeeQuestionNode, type ChalkLeeTableNode
 } from "@chalklee/format";
-import { writeWsd, type WsdInline, type WsdPaper, type WsdParagraph, type WsdTable, type WsdText } from "@chalklee/word";
+import { checkWsdImageSize, writeWsd, WsdOutputSizeError, type WsdInline, type WsdPaper, type WsdParagraph, type WsdTable, type WsdText } from "@chalklee/word";
 import { studentAnswerSpace } from "./answerSpace";
 import { ANSWER_ROW_PT, outputQuestionRoomView, savedQuestionRoomPt } from "./questionRoom";
 import { chalkLeeBlanksWithOwnAnswers } from "./answersInStem";
@@ -19,6 +19,7 @@ import { chalkLeeQuestionNumbers } from "./numbering";
 import { outputSolutionEntries, outputSolutionHasContent, outputSolutionsTitle, type DocumentOutputOptions } from "./output";
 import { printedDifficulty } from "./printedDifficulty";
 import { chalkLeeAutoTableColumnWeights } from "./tableColumns";
+import { chalkLeeTableLook, chalkLeeTableStyleShown } from "./tableLooks";
 import { wsdMath } from "./wsdMath";
 
 type Question = ChalkLeeQuestionNode | ChalkLeeQuestionGroupNode;
@@ -33,6 +34,59 @@ function faceName(name?: string) {
 }
 const words = (text: string, bold = false): WsdText => ({ text, bold });
 const paragraph = (text: string, bold = false): WsdParagraph => ({ parts: [words(text, bold)] });
+
+function paragraphLayout(attrs: ChalkLeeParagraphAttrs, defaultHeight: number) {
+  const { indentLeftPt, indentRightPt, firstLineIndentPt, firstLineIndentChars, spaceBeforePt, spaceAfterPt, tabStops } = attrs;
+  return { indentLeftPt, indentRightPt, firstLineIndentPt, firstLineIndentChars, spaceBeforePt, spaceAfterPt, tabStops,
+    pitch: Math.round(100 * (attrs.lineHeight ?? defaultHeight)) };
+}
+
+type TableLook = ReturnType<typeof chalkLeeTableLook>;
+
+function cellStyle(look: TableLook, x: number, y: number, right: number, bottom: number, columns: number, rows: number) {
+  const head = look.headerRow && !y || look.headerColumn && !x;
+  const band = look.stripeFill && (look.headerRow ? y > 0 && y % 2 === 0 : y % 2 === 1);
+  const fill = (head ? look.headerFill : band ? look.stripeFill : null) ?? undefined;
+  const pen = (width: number, color = look.line) => ({ color, widthPt: width * look.weight });
+  const rule = (position: number, horizontal: boolean) => {
+    const edge = !position || position === (horizontal ? rows : columns);
+    const header = position === 1 && (horizontal ? look.headerRow : look.headerColumn);
+    if (look.look === "threeLine") {
+      if (edge) return horizontal ? pen(1.5) : undefined;
+      if (header) return pen(.75);
+      return horizontal && look.rowLine ? pen(.5, look.rowLine) : undefined;
+    }
+    if (look.look === "stripes") return horizontal && (edge || header) ? pen(.5) : undefined;
+    if (look.look === "frame") return edge ? pen(2) : pen(.5, look.innerLine ?? look.line);
+    return edge && look.open ? undefined : pen(.75);
+  };
+  return { fill, left: rule(x, false), top: rule(y, true), right: rule(right, false), bottom: rule(bottom, true) };
+}
+
+function cellContent(rows: WsdParagraph[], look: TableLook, head: boolean) {
+  const header = head && look.headerWords;
+  const center = look.centred === "all" || look.centred === "header" && head;
+  const ink = header && header.color || (head && look.filled ? "#ffffff" : undefined);
+  const style = (part: WsdInline) => {
+    if ("text" in part) {
+      part.color ??= ink;
+      if (!part.math && head) {
+        part.bold ??= header && header.fontWeight ? header.fontWeight === "bold" : look.bold;
+        if (header) {
+          part.size ??= header.fontSizePt;
+          part.font ??= faceName(header.fontFamilies?.[0]);
+        }
+      }
+    } else if ("template" in part && ink) {
+      part.color = ink;
+      for (const slot of part.slots) slot.forEach(style);
+    } else if ("character" in part && ink) part.character.color = ink;
+  };
+  for (const row of rows) {
+    if (center) row.align ??= "center";
+    if (head) row.parts.forEach(style);
+  }
+}
 
 /** Resolve visibility before collecting resources. A student's WSD must contain
  * neither hidden solutions nor their images, even when opened in editing mode. */
@@ -75,31 +129,54 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
   const blanks = new Map<unknown, ChalkLeeInlineNode[]>();
   if (options.answers !== false) chalkLeeBlanksWithOwnAnswers(document.content, (node, answer) => blanks.set(node, answer as ChalkLeeInlineNode[]));
   const images = new Map<string, DocxImage>();
+  type Picture = Extract<WsdInline, { picture: Uint8Array }>;
+  const drawings = new Map<string, Picture[]>();
+  let bitmapBytes = 0;
+  const primary = chalkLeeCssDeclarations(document.appearance.design?.css, [":root"]).get("--design-primary")?.trim();
 
   async function picture(attrs: ChalkLeeImageAttrs, available: number, drawing?: string): Promise<WsdInline> {
     const source = archive.assets[attrs.assetId];
     const svg = drawing ?? attrs.redraw?.svg ?? (attrs.svgText && source && chalkLeeSvgWithText(new TextDecoder().decode(source), attrs.svgText));
-    const key = svg ? "drawing:" + attrs.id : "image:" + attrs.assetId;
-    let image = images.get(key);
-    let target = attrs.widthPt;
-    if (!image) {
-      if (svg) {
-        const size = chalkLeeRedrawAtWidth(svg);
-        target ??= attrs.heightPt ? attrs.heightPt * size.width / size.height : Math.min(size.width * .75, available);
-        const file = chalkLeeGraphicSvgFile(chalkLeeRedrawAtWidth(svg, target * 96 / 72 * 2).svg);
-        image = await readImage(new TextEncoder().encode(file), "image/svg+xml");
-      } else {
-        const asset = archive.manifest.assets.find(item => item.id === attrs.assetId);
-        if (!asset || !source) throw new Error("图片缺失，请补齐后再导出 EE 文档。");
-        image = await readImage(source, asset.mediaType);
-      }
-      if (!image.data.length || !image.width || !image.height) throw new Error("图片读取失败，请替换后再导出 EE 文档。");
-      images.set(key, image);
+    let image = images.get(attrs.assetId);
+    if (!svg && !image) {
+      const asset = archive.manifest.assets.find(item => item.id === attrs.assetId);
+      if (!asset || !source) throw new Error("图片缺失，请补齐后再导出 EE 文档。");
+      image = await readImage(source, asset.mediaType);
+      checkImage(image);
+      bitmapBytes += image.data.length;
+      checkWsdImageSize(image.data.length, bitmapBytes);
+      images.set(attrs.assetId, image);
     }
-    const w = target ?? (attrs.heightPt ? attrs.heightPt * image.width / image.height : image.width * .75);
-    const h = attrs.heightPt ?? w * image.height / image.width;
+    const size = svg ? chalkLeeRedrawAtWidth(svg) : image!;
+    const w = attrs.widthPt ?? (attrs.heightPt ? attrs.heightPt * size.width / size.height : size.width * .75);
+    const h = attrs.heightPt ?? w * size.height / size.width;
     const scale = Math.min(1, available / w, (paper.height - paper.margins.top - paper.margins.bottom) / h);
-    return { picture: image.data, width: w * scale, height: h * scale };
+    const part = { picture: image?.data ?? new Uint8Array(), width: w * scale, height: h * scale };
+    if (svg) {
+      const uses = drawings.get(svg) ?? [];
+      uses.push(part);
+      drawings.set(svg, uses);
+    }
+    return part;
+  }
+
+  function checkImage(image: DocxImage) {
+    if (!image.data.length || !image.width || !image.height) throw new Error("图片读取失败，请替换后再导出 EE 文档。");
+  }
+
+  // Reuse identical artwork at its largest printed size. The text in two
+  // copies of one source image may have been edited independently.
+  async function renderDrawings(density: number) {
+    let total = bitmapBytes;
+    for (const [svg, uses] of drawings) {
+      const width = uses.reduce((large, part) => Math.max(large, part.width), 0);
+      const file = chalkLeeGraphicSvgFile(chalkLeeRedrawAtWidth(svg, width * 96 / 72 * density).svg);
+      const image = await readImage(new TextEncoder().encode(file), "image/svg+xml");
+      checkImage(image);
+      total += image.data.length;
+      checkWsdImageSize(image.data.length, total);
+      for (const part of uses) part.picture = image.data;
+    }
   }
 
   async function inline(nodes: ChalkLeeInlineNode[] = [], available = width, base: Partial<WsdText> = {}) {
@@ -111,11 +188,15 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
           let script = 0;
           for (const mark of node.marks ?? []) {
             if (mark.type === "bold" || mark.type === "italic" || mark.type === "underline") run[mark.type] = true;
+            if (mark.type === "strike") run.strike = true;
+            if (mark.type === "underline" && mark.attrs?.style === "wavy") run.wavy = true;
             if (mark.type === "superscript" || mark.type === "subscript") script = mark.type === "superscript" ? 0x41 : 0x81;
             if (mark.type === "textStyle") {
               if (mark.attrs.fontSizePt) run.size = mark.attrs.fontSizePt;
               if (mark.attrs.fontWeight === "normal") run.bold = false;
               if (mark.attrs.color) run.color = mark.attrs.color;
+              if (mark.attrs.backgroundColor) run.background = mark.attrs.backgroundColor;
+              if (mark.attrs.emphasis === "dot") run.emphasis = true;
               if (mark.attrs.fontFamily) run.font = faceName(mark.attrs.fontFamily);
             }
           }
@@ -139,6 +220,10 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
   }
 
   async function table(node: ChalkLeeTableNode, available: number): Promise<WsdTable> {
+    const style = chalkLeeTableStyleShown(node.attrs.style, document.appearance.tableStyle);
+    const look = chalkLeeTableLook(style, primary && /^#[\da-f]{6}$/i.test(primary) ? primary : undefined);
+    const styled = !node.attrs.borderless && Object.keys(style).length > 0;
+    const padding = styled && look.room ? { horizontal: look.room[1], vertical: look.room[0] } : undefined;
     const auto = chalkLeeAutoTableColumnWeights(node);
     const weights = node.attrs.columnWidthsPt?.length === auto.length ? node.attrs.columnWidthsPt : auto;
     const total = weights.reduce((sum, w) => sum + w, 0), size = Math.min(available, node.attrs.widthPt ?? available);
@@ -154,13 +239,17 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
         if (bottom > node.content.length || right > widths.length || taken.slice(x, right).some(end => end > y)) throw new Error("请检查表格的合并单元格。");
         taken.fill(bottom, x, right);
         const room = widths.slice(x, right).reduce((sum, w) => sum + w, 0);
-        cells.push({ x, y, right, bottom, paragraphs: await blocks(cell.content, Math.max(1, room - 12)) });
+        const paragraphs = await blocks(cell.content, Math.max(1, room - 2 * (padding?.horizontal ?? 6)));
+        if (styled) cellContent(paragraphs, look, look.headerRow && !y || look.headerColumn && !x);
+        cells.push({ x, y, right, bottom, paragraphs,
+          style: styled ? cellStyle(look, x, y, right, bottom, widths.length, node.content.length) : undefined });
         x = right;
       }
       if (taken.some(end => end <= y)) throw new Error("表格缺少单元格，请检查后再导出。");
     }
+    const align = node.attrs.align ?? document.appearance.tableAlign;
     return { widths, heights: node.content.map(row => row.attrs.heightPt ?? 0), cells,
-      align: node.attrs.align, borderless: node.attrs.borderless, header: Math.min(header, 255) };
+      align: align === "left" ? undefined : align, borderless: node.attrs.borderless, padding, header: Math.min(header, 255) };
   }
 
   async function blocks(nodes: readonly ChalkLeeBlockNode[], available = width): Promise<WsdParagraph[]> {
@@ -177,14 +266,14 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
             ordinal = node.attrs.listStart ?? ordinal + 1;
             parts.unshift(words(ordinal + ". "));
           }
-          rows.push({ parts, align: node.attrs.textAlign, pitch: Math.round(100 * (node.attrs.lineHeight ?? body.lineHeight)) });
+          rows.push({ parts, align: node.attrs.textAlign, ...paragraphLayout(node.attrs, body.lineHeight) });
           break;
         }
         case "heading": {
           const role = node.attrs.level, label = headingNumber(role);
           const parts = await inline(node.content, available, { bold: true, size: Math.max(paper.size, 20 - role * 2) });
           if (label) parts.unshift(words(label + " ", true));
-          rows.push({ parts, role, align: node.attrs.textAlign ?? (role === 1 ? "center" : "left") });
+          rows.push({ parts, role, align: node.attrs.textAlign ?? (role === 1 ? "center" : "left"), ...paragraphLayout(node.attrs, 1.5) });
           break;
         }
         case "blockMath": rows.push({ parts: wsdMath(node.attrs.latex, true), align: standingFormulaAlign(node.attrs) }); break;
@@ -294,7 +383,7 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
     }
     if (!atEnd) rows.push(...await solutions(q));
     const note = options.notes !== false && questionNote(q.attrs.note);
-    if (note) rows.push(paragraph("备注：" + note));
+    if (note) rows.push({ ...paragraph("【备注】" + note), role: 10 });
     // Room under the question, as empty lines.
     for (let line = Math.round(savedQuestionRoomPt(q as never, roomView) / ANSWER_ROW_PT); line > 0; line--)
       rows.push({ parts: [], pitch: Math.round(100 * ANSWER_ROW_PT / paper.size) });
@@ -314,5 +403,15 @@ export async function createChalkLeeWsd(archive: ChalkLeeArchive, view: Document
       rows.push(paragraph(entry.label, true), ...await solutions(entry.question));
     }
   }
-  return writeWsd(paper, rows);
+  // A multi-page vector original can expand substantially when rasterized.
+  // Only retry generated drawings, keeping all page and picture dimensions.
+  for (let density = 2; ; density /= 2) {
+    try {
+      await renderDrawings(density);
+      return writeWsd(paper, rows);
+    } catch (error) {
+      if (!(error instanceof WsdOutputSizeError) || !drawings.size || density <= .5) throw error;
+      for (const uses of drawings.values()) for (const part of uses) part.picture = new Uint8Array();
+    }
+  }
 }

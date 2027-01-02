@@ -71,7 +71,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
       const { stripPrefix: prefix, as, level, align, join, omit, blanks } = node;
       node = structuredClone(original);
       // Discard source fonts before distinguishing a separator space from an underlined answer line.
-      sourceFormatOnly(node);
+      if (!unit.wsd) sourceFormatOnly(node);
       let answered: string | undefined;
       if (typeof prefix === "string" && prefix) {
         // A line break opening the paragraph (an OCR line split before "A. …") is not in front of the printed prefix.
@@ -218,7 +218,7 @@ export function prepareReply(reply: ReturnType<typeof parseImportReply>, unit: I
       }
     });
     walk(blocks, node => { if (node.type === "questionMaterial") evenPassageBlanks(node); });
-    keepPassageIndents(blocks);
+    if (!unit.wsd) keepPassageIndents(blocks);
   }
   if (plan.entries[0]?.index === 0) reply.continuesPrevious = false;
   if (unit.nativeReferences || unit.page) walk(blocks, node => {

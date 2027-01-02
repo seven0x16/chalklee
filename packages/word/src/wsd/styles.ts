@@ -223,7 +223,10 @@ export function characterStyles(data: Binary, end: number, reader?: StyleReader,
         if (mode === 0x80000) symbols.add(key);
         if (emphasis & 1) style.bold = true;
         if (emphasis & 2) style.italic = true;
+        if (emphasis & 0x30) style.strike = true;
         if (emphasis & 0x1000) style.underline = true;
+        if ((emphasis & 0x1e00) === 0x1e00) style.wavy = true;
+        if (emphasis & 0x8000) style.emphasis = true;
         // The high word also specifies inherited emphasis. A math
         // character can explicitly override an italic paragraph font.
         if (emphasis & 0x10000) print.bold = true;
@@ -343,7 +346,7 @@ const familyNames: Record<string, string> = {
   "楷体": "楷体", "华文楷体": "楷体", "KaiTi": "楷体",
   "华文中宋": "华文中宋", "STZhongsong": "华文中宋", "华文新魏": "华文新魏", "STXinwei": "华文新魏",
   "微软雅黑": "微软雅黑", "微软雅黑 Light": "微软雅黑", "Microsoft YaHei": "微软雅黑",
-  "Times New Roman": "Times New Roman", "Arial": "Arial"
+  "Times New Roman": "Times New Roman", "Arial": "Arial", "Cambria Math": "Cambria Math"
 };
 for (const [local, latin] of legacyCjkFaces) familyNames[local] = familyNames[latin] = local;
 

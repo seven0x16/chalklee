@@ -217,7 +217,7 @@ import { chalkLeeAiSolutionsPresent, chalkLeeOwnAnswerSpacePresent, chalkLeeSolu
 import { chalkLeeLayoutLabels, chalkLeeLayoutReport } from "./layoutReport";
 import { chalkLeePointedAt, chalkLeeSelectionDescription, sameChalkLeePointedAt } from "./selectionContext";
 import { ASSISTANT_SOURCE_FRAME_PLACES, type AssistantPointedAt, type AssistantSourceFrame } from "../../../shared/agent/assistant";
-import { WSD_EXPORT_ENABLED, normalizeOutputPages, outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
+import { normalizeOutputPages, outputAnswerSpaceByDefault, outputNotesPresent, outputSolutionEntries, outputSolutionsPresent, outputSolutionsTitle, type DocumentOutputOptions } from "../../../shared/document/output";
 import { CHALKLEE_APPENDIX_READONLY_NOTICE_EVENT, CHALKLEE_EDIT_APPENDIX_QUESTION_EVENT, CHALKLEE_OUTPUT_APPENDIX_OUTLINE_ID, flushChalkLeeSolutionsAppendix, setChalkLeeSolutionsAppendix, type ChalkLeeSolutionsAppendixSource } from "./solutionsAppendix";
 import { studentAnswerRooms } from "../../../shared/document/answerSpace";
 import { CHALKLEE_TRANSIENT_ROOMS_META, flushChalkLeeTransientRooms, initialPaperWithRooms, setChalkLeeAnswerSpaceSubject, setChalkLeeTransientRooms, type ChalkLeeTransientRooms } from "./transientAnswerSpace";
@@ -712,7 +712,6 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
   const outputDialogOpenedRef = useRef<PaperView | null>(null);
   const outputPairedRef = useRef(false);
   const openOutputDialog = useCallback((action: DocumentOutputAction) => {
-    if (action === "wsd" && !WSD_EXPORT_ENABLED) return;
     // A keyboard shortcut can open the dialog without moving the caret out of a title.
     // Finish the source edit before the print layout is measured and copied.
     paperRef.current?.querySelector<HTMLElement>(":is([data-chalklee-frame-label] [role=textbox], .chalklee-cover-field, .chalklee-toc-title):focus")?.blur();
@@ -5590,7 +5589,7 @@ export const LoadedChalkLeeEditor = memo(function LoadedChalkLeeEditor({
             options={[
               { value: "pdf", label: "PDF 文档" },
               { value: "docx", label: "Word 文档（.docx）" },
-              ...(WSD_EXPORT_ENABLED ? [{ value: "wsd", label: "EE 文档（.wsd）" }] : []),
+              { value: "wsd", label: "EE 文档（.wsd）" },
               { value: "md", label: "Markdown（.md）" }
             ]}
             onChange={format => openOutputDialog(format === "docx" || format === "wsd" || format === "md" ? format : "pdf")} />

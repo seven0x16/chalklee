@@ -1,19 +1,83 @@
 import { isPlausibleImportFormula } from "./importDocument";
+import { chalkLeeWriteBlankAnswer } from "../document/answersInStem";
 import { importPdfPageSize } from "./pdfPage";
 import { chalkLeeSvgText } from "@chalklee/format";
-import type { ChalkLeeBlockNode, ChalkLeeCellContentBlock, ChalkLeeInlineNode, ChalkLeeMark, ChalkLeeParagraphAttrs, ChalkLeeTableNode } from "@chalklee/format";
+import type { ChalkLeeBlockNode, ChalkLeeCellContentBlock, ChalkLeeInlineNode, ChalkLeeMark, ChalkLeeParagraphAttrs, ChalkLeeTableNode, ChalkLeeTableStyle } from "@chalklee/format";
 import { framedRunTable, framedWordsKey } from "./framedRuns";
 import type { ImportFrameLook, ImportImage, PreparedImport } from "./types";
 import { wordSourceText, chunkWordSourceBlocks, joinWrappedLines, normalizeNumberedBlanks, preserveWordColumns, separateGluedQuestionNumbers, sliceInlineContent, splitWordSourceBlocks, tidyWordInlines, wordAiSolutionLabel, wordAnalysisLabel, wordAnswerLabel, wordAnswerLineCount, wordAnswerLineSuffix, wordSourceEntries } from "./wordSource";
 import { expandWordAnswerSources } from "./answerText";
-import { eeInterleavedParts, eeNoteRefs, eePromptPrefix, eeResponseSheets, eeTypedPrompts, eeWrittenExercises } from "./eeParagraphs";
+import { eeCollectedSolutions, eeInterleavedParts, eeNoteRefs, eePromptPrefix, eeResponseSheets, eeTypedPrompts, eeWrittenExercises } from "./eeParagraphs";
 import { compileOptionalSplitRules, questionStartAt } from "./splitRules";
-import { parseWord, type WordAsset, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
+import { editableWsdInlines, parseWord, type WordAsset, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
 
 const answerLabelLine = (content: ChalkLeeInlineNode[]) => {
   const text = content.map(node => node.type === "text" ? node.text : "").join("").replace(/^\s*\d{1,3}\s*[.．、]\s*/, "");
   return wordAnswerLabel.test(text) || wordAnalysisLabel.test(text);
 };
+
+function eeParagraphLayout({ indentChars, tabStops }: WordParagraph["style"]) {
+  const stops: NonNullable<ChalkLeeParagraphAttrs["tabStops"]> = [];
+  for (const { position, align } of [...tabStops ?? []].sort((a, b) => a.position - b.position)) {
+    const positionPt = Math.round(position * 75) / 100;
+    if (positionPt <= 0 || positionPt > 2000 || stops.at(-1)?.positionPt === positionPt) continue;
+    stops.push(align === "left" ? { positionPt } : { positionPt, align });
+    if (stops.length === 32) break;
+  }
+  return {
+    ...(indentChars && Math.abs(indentChars) <= 20 ? { firstLineIndentChars: indentChars } : {}),
+    ...(stops.length ? { tabStops: stops } : {})
+  };
+}
+
+// Map only patterns the editor can represent. The original preview keeps
+// each cell's individual pens, backgrounds and diagonal strokes.
+function eeTableLayout({ rows, align, padding }: WordTable): Partial<ChalkLeeTableNode["attrs"]> {
+  const attrs: Partial<ChalkLeeTableNode["attrs"]> = {};
+  if (align === "center" || align === "right") attrs.align = align;
+  const corner = rows[0]?.[0];
+  if (!corner?.borders) return attrs;
+  const style: ChalkLeeTableStyle = {};
+  const fill = corner.background;
+  if (fill && /^#[\da-f]{6}$/i.test(fill)) {
+    const row = rows[0].every(c => c.background === fill);
+    const column = rows.every(r => r[0]?.background === fill || r[0]?.merge === "continue");
+    if (row || column) {
+      style.headerFill = fill;
+      style.header = row ? column && rows.length > 1 && rows[0].length > 1 ? "both" : "row" : "column";
+    }
+  }
+  const cells = rows.flat().filter(c => c.merge !== "continue");
+  const horizontal = cells.find(c => c.borders?.top?.width || c.borders?.bottom?.width);
+  const vertical = cells.find(c => c.borders?.left?.width || c.borders?.right?.width);
+  const { top, left, bottom, right } = corner.borders;
+  if (!horizontal && !vertical && cells.every(cell => cell.borders)) {
+    if (!style.headerFill) return { ...attrs, borderless: true };
+    style.outline = false;
+  }
+  if (!vertical && top?.width) {
+    const stripe = rows[2]?.[0]?.background;
+    if (stripe && stripe !== fill && !rows[1]?.[0]?.background) style.look = "stripes";
+    else {
+      style.look = "threeLine";
+      if (rows.length > 2 && rows[1][0]?.borders?.bottom?.width) style.ruled = true;
+      if (!bottom?.width && !fill) style.header = "none";
+    }
+  } else if (top?.width && left?.width && right?.width && top.width > right.width * 1.5) style.look = "frame";
+  else if (!top?.width && !left?.width && (right?.width || bottom?.width)) style.outline = false;
+  const edge = [top, left, right, bottom].find(pen => pen?.width);
+  if (edge && /^#[\da-f]{6}$/i.test(edge.color)) {
+    // The striped look uses a 35% tint for its horizontal rules.
+    style.color = style.look === "stripes" ? edge.color.replace(/[\da-f]{2}/gi, pair =>
+      Math.max(0, Math.round(255 - (255 - parseInt(pair, 16)) / .35)).toString(16).padStart(2, "0")) : edge.color;
+    const factor = style.look === "frame" ? 2 / .75 : style.look === "threeLine" ? 2 : style.look === "stripes" ? .5 / .75 : 1;
+    style.lineWidthPt = Math.max(.25, Math.min(6, Math.round(edge.width * 75 / factor) / 100));
+  }
+  if (padding && padding.top === padding.bottom && padding.left === padding.right &&
+      Math.abs((padding.left - padding.top) * .75 - 1.5) < .02 && padding.top * .75 <= 24)
+    style.cellPaddingPt = Math.round(padding.top * 75) / 100;
+  return Object.keys(style).length ? { ...attrs, style } : attrs;
+}
 
 export type ImportWordImage = (asset: WordAsset, width?: number, height?: number, role?: ImportImage["role"],
   sheet?: { widthPt: number; heightPt: number }, hasLabels?: boolean) => Promise<Omit<ImportImage, "id"> | null>;
@@ -97,7 +161,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     imageIds.set(key, assetId);
     return assetId;
   };
-  async function inlines(input: WordInline[]): Promise<ChalkLeeInlineNode[]> {
+  async function inlines(input: WordInline[], sizePt = 12): Promise<ChalkLeeInlineNode[]> {
     const output: ChalkLeeInlineNode[] = [];
     for (const source of input) {
       signal.throwIfAborted();
@@ -108,6 +172,20 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         inline = { kind: "text", text: value || "[页码待核对]", style: source.style ?? {} };
       }
       if (inline.kind === "math") {
+        // Only a native answer field owns an answer. An ordinary underline
+        // is still part of the printed formula on a student's paper.
+        if (document.format === "wsd" && inline.printBlank) {
+          const { prefix, suffix, width } = inline.printBlank;
+          const value = inline.latex?.replace(/^\\underline\{(.*)\}$/s, "$1");
+          const answer = value && (chalkLeeWriteBlankAnswer([/[\\{}_^]/.test(value) ? { latex: value } : value]) ?? chalkLeeWriteBlankAnswer([value]));
+          const widthPt = Math.round((width || 3) * (inline.printSize ? inline.printSize * .75 : sizePt) * 100) / 100;
+          if (prefix) output.push({ type: "text", text: prefix });
+          output.push({ type: "blank", attrs: { id: id(), widthPt, ...(answer ? { answer } : {}) } });
+          if (suffix) output.push({ type: "text", text: suffix });
+          continue;
+        }
+        if (document.format === "wsd" && inline.mathml.includes("data-ee-field="))
+          warnings.add("有填空框嵌在公式内部，答案随公式保留。导出学生版前请核对这些公式。");
         if (inline.source === "mathtype") {
           if (inline.latex && isPlausibleImportFormula(inline.latex)) nativeMathType++;
           else formulaPreviews++;
@@ -155,6 +233,19 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         continue;
       }
       if (inline.kind !== "text" || inline.style.hidden || !inline.text) continue;
+      // Unnumbered fields and multiple choice fields on one line have no
+      // single native answer paragraph to carry the selected values.
+      if (document.format === "wsd" && inline.printChoice) {
+        const field = inline.text.slice(0, inline.printChoice.length).match(/^（(.+)）$/)?.[1].trim();
+        if (field) {
+          const answer = chalkLeeWriteBlankAnswer([field])!;
+          output.push({ type: "text", text: "（" }, { type: "blank", attrs: { id: id(), widthPt: sizePt * 2, answer } },
+            { type: "text", text: "）" });
+          const tail = inline.text.slice(inline.printChoice.length);
+          if (!tail) continue;
+          inline = { ...inline, text: tail };
+        }
+      }
       const blank = !markdown && inline.text.match(/^\s*_{2,}\s*(\d{1,3})\s*_{2,}\s*$/);
       if (blank) { output.push({ type: "blank", attrs: { id: id(), label: blank[1], widthPt: Math.max(40, inline.text.trim().length * 5) } }); continue; }
       const marks: ChalkLeeMark[] = [];
@@ -164,6 +255,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         ...(inline.style.font ? { fontFamily: inline.style.font } : {}),
         ...(inline.style.size ? { fontSizePt: inline.style.size * .75 } : {}),
         ...(/^#[\da-f]{6}$/i.test(inline.style.color ?? "") ? { color: inline.style.color } : {}),
+        ...(document.format === "wsd" && /^#[\da-f]{6}$/i.test(inline.style.background ?? "") ? { backgroundColor: inline.style.background } : {}),
         ...(inline.style.emphasis && inline.text.trim() ? { emphasis: "dot" as const } : {})
       };
       if (Object.keys(style).length) marks.push({ type: "textStyle", attrs: style });
@@ -183,6 +275,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   const frameLooks: Record<string, ImportFrameLook> = {};
   const paragraphAttrs = (paragraph: WordParagraph): ChalkLeeParagraphAttrs => ({
     id: id(),
+    ...(document.format === "wsd" ? eeParagraphLayout(paragraph.style) : {}),
     ...(paragraph.style.align ? { textAlign: paragraph.style.align }
       : (paragraph.style.left ?? 0) * .75 > contentWidthPt * .45 ? { textAlign: "right" as const } : {}),
     ...(paragraph.style.lineHeight ? { lineHeight: paragraph.style.lineHeight } : {}),
@@ -221,12 +314,12 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
           content: content.length ? content : [{ type: "paragraph", attrs: { id: id() }, content: [] }] });
       }
       const height = document.format === "wsd" && model.rowProperties?.[rowIndex]?.height;
-      rows.push({ type: "tableRow", attrs: { id: id(), ...(height ? { heightPt: height * .75 } : {}) }, content: cells });
+      const repeated = document.format === "wsd" && rowIndex < model.headerRows;
+      rows.push({ type: "tableRow", attrs: { id: id(), ...(height ? { heightPt: height * .75 } : {}),
+        ...(repeated ? { repeatAsHeader: true } : {}) }, content: cells });
     }
-    if (widthPt && columnWidthsPt) {
-      return { type: "table", attrs: { id: id(), widthPt, columnWidthsPt }, content: rows };
-    }
-    return { type: "table", attrs: { id: id() }, content: rows };
+    return { type: "table", attrs: { id: id(), ...(widthPt && columnWidthsPt ? { widthPt, columnWidthsPt } : {}),
+      ...(document.format === "wsd" ? eeTableLayout(model) : {}) }, content: rows };
   }
   function cellContent(block: ChalkLeeBlockNode): ChalkLeeCellContentBlock[] {
     if (block.type === "paragraph" || block.type === "image" || block.type === "blockMath") return [block];
@@ -280,7 +373,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         prose.add(ref);
       }
       const lineRuns = block.inlines.map(i => i.kind === "text"
-        ? { text: i.text, underline: i.style.underline, sizeHalfPoints: i.style.size ? i.style.size * 1.5 : undefined }
+        ? { text: i.text, underline: i.style.underline && !i.style.wavy, sizeHalfPoints: i.style.size ? i.style.size * 1.5 : undefined }
         : { math: true });
       const defaultSizePt = (block.textStyle.size ?? 14) * .75;
       const canHaveLines = !textSource && !block.heading && !block.marker && !block.drawings?.length;
@@ -304,7 +397,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
         else output.push({ type: "answerLines", attrs: { id: id() }, content: rows });
         continue;
       }
-      const content = await inlines(block.inlines);
+      const content = await inlines(document.format === "wsd" ? editableWsdInlines(block) : block.inlines, defaultSizePt);
       if (block.marker) content.unshift({ type: "text", text: block.marker + (block.markerFollow === "nothing" ? "" : " ") });
       const attrs = paragraphAttrs(block);
       if (document.format === "wsd") {
@@ -354,7 +447,8 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
     }
     return output;
   }
-  const content = frameEeProse(await blocks(document.sections.flatMap(section => section.blocks)));
+  const content = frameEeProse(await blocks(document.sections.flatMap(section =>
+    document.format === "wsd" ? eeCollectedSolutions(section.blocks, warnings) : section.blocks)));
   if (!content.length) throw new Error("没有提取到可转换的正文，请检查原文件。");
   if (document.sections.some(section => section.paperArt?.odd || section.paperArt?.even || section.paperArt?.first))
     warnings.add("母版底图、页眉和页脚保留在 EE 原稿预览中，转换后可编辑正文和题图。");
@@ -490,6 +584,7 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
       return part ? [[id, part]] : [];
     }) : [];
     result.units.push({ id: "part_" + number, label: "第 " + number + " 部分", blocks: pending, nativeReferences: true,
+      ...(document.format === "wsd" ? { wsd: true } : {}),
       ...(prompts.size ? { promptRefs: pending.map(block => block.attrs.id).filter(ref => prompts.has(ref)) } : {}),
       ...(prose.size ? { proseRefs: pending.map(block => block.attrs.id).filter(ref => prose.has(ref)) } : {}),
       ...(exerciseParts.length ? { exerciseParts: Object.fromEntries(exerciseParts) } : {}),

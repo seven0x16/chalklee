@@ -90,6 +90,17 @@ export function paragraphLength(size: number, value: number) {
   return value < 0 ? -value * paperScale : size * value / 100;
 }
 
+/** Both modes reserve a column on continuation lines. Only mode 3
+ * lets the first line occupy that column. */
+export function applyParagraphIndent(style: ParagraphStyle, spacing = 0, relative?: number) {
+  if (!style.indent) return;
+  if (relative && relative < 0) style.indentChars = -relative / 100;
+  if (!(spacing & 2)) return;
+  style.left = (style.left ?? 0) + style.indent;
+  style.indent = spacing & 1 ? -style.indent : 0;
+  if (style.indentChars) style.indentChars = spacing & 1 ? -style.indentChars : 0;
+}
+
 /** Extra leading is split above and below the text. Indents use
  * tenths of a millimetre or hundredths of an em. */
 export function paragraphMetrics(size: number, pitch: number, indents?: number[], leading?: number, align?: ParagraphStyle["align"]): ParagraphStyle {
@@ -363,10 +374,12 @@ export function readParagraphDetails(reader: StyleReader, sheets: number) {
     const count = reader.byte(), stops: WordTabStop[] = [];
     for (let i = 0; i < count; i++) {
       const value = reader.int(), position = (value & 0xffffff) * paperScale, flags = value >>> 24;
-      const align = flags & 3;
+      // The upper nibble selects the anchor. The low nibble selects
+      // the leader independently, e.g. 0x21 is a right tab with dots.
+      const align = flags >> 4 & 7;
       if (align > 2 || position > 5000) continue;
-      stops.push({ position, align: align === 2 ? "center" : align ? "right" : "left",
-        leader: tabLeader(flags >> 5) });
+      stops.push({ position, align: align === 1 ? "center" : align ? "right" : "left",
+        leader: tabLeader(flags & 15) });
     }
     return stops;
   }) : new Map<number, WordTabStop[]>();

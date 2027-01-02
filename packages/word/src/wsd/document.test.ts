@@ -632,7 +632,7 @@ describe("EE originals", () => {
 
   it("uses row-major matrix dimensions and consumes the optional rules before the next formula", () => {
     const values = ["a", "2", "3", "b", "5", "6"];
-    const matrix = [...u16(0x17), ...u16(1), 0x23, 0x81, 6, ...values.flatMap(value => slot(value)), 2, 0, 0];
+    const matrix = [...u16(0x17), ...u16(1), 0x23, 0x81, 6, ...values.flatMap(value => slot(value)), 0];
     const sum = [...u16(0x19), ...u16(1), 0x83, 3, 3, ...slot("n"), ...slot("i=1"), ...slot("x")];
     const doc = parseWsd(original(line("\x08\x08", [...matrix, ...sum])));
     expect(doc.sections[0].blocks[0]).toMatchObject({ inlines: [
@@ -683,7 +683,7 @@ describe("EE originals", () => {
 
   it("preserves left and right cells, column separators and row separators", () => {
     const values = ["a", "b", "c", "d"].flatMap((v, i) => [...u16(i % 2 ? 32 : 0), ...slot(v).slice(2)]);
-    const matrix = [...u16(0x17), ...u16(1), 0x22, 0x81, 4, ...values, 2, 0x11, 0xb1];
+    const matrix = [...u16(0x17), ...u16(1), 0x22, 0x81, 4, ...values, 2, 0x00, 0xa0];
     expect(parseWsd(original(line("\x08。", matrix))).sections[0].blocks[0]).toMatchObject({ inlines: [
       { latex: "\\begin{array}{l|r}a&b\\\\\\hdashline c&d\\end{array}",
         mathml: expect.stringMatching(/>a<.*border-left.*>b<.*border-top.*>c<.*>d</) },

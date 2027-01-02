@@ -71,16 +71,19 @@ export function layoutLabelCells(input: LabelCell[][],
       const dy = style.includes("vertical-align:top") ? box.above :
         style.includes("vertical-align:bottom") ? size - box.below : (size + row.above - row.below)/2;
       const rule = (side: string, d: string) => {
-        const type = style.match(new RegExp("border-" + side + ":[.0-9]+em (solid|dashed|dotted)"))?.[1];
-        if (!type) return;
+        const border = style.match(new RegExp("border-" + side + ":([.0-9]+)em (solid|dashed|dotted)"));
+        if (!border) return;
+        const [, weight, type] = border;
         const dash = type === "solid" ? "" : ` stroke-dasharray="${em * (type === "dotted" ? .05 : .2)} ${em * .12}"`;
-        svg.push(`<path d="${d}" stroke="${color}" stroke-width="${em * .05}"${dash}/>`);
+        svg.push(`<path d="${d}" stroke="${color}" stroke-width="${em * Number(weight)}"${dash}/>`);
       };
       const left = x - (j ? hGap/2 : 0), top = y - (i ? vGap/2 : 0);
       const right = x + widths[j] + (j + 1 < widths.length ? hGap/2 : 0);
       const bottom = y + size + (i + 1 < rows.length ? vGap/2 : 0);
       rule("left", `M${left} ${top}V${bottom}`);
       rule("top", `M${left} ${top}H${right}`);
+      rule("right", `M${right} ${top}V${bottom}`);
+      rule("bottom", `M${left} ${bottom}H${right}`);
       place?.(box, x + dx, y + dy);
       svg.push(move(box, x + dx, y + dy));
       x += widths[j] + hGap;

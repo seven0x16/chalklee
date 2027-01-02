@@ -2,7 +2,7 @@ import { paragraph, type ParagraphStyle, type TextStyle, type WordBlock, type Wo
 import { type Binary, bookmarkEnd, canvasFlags, canvasTail, holderEnd, isCanvas, nextDrawing, readBoxHeader, readLine } from "./binary";
 import { ChoiceFields, QuestionLayout, setVisibility, type RoleStyle } from "./choices";
 import { appendEquation, readEquation } from "./formula";
-import { defaultTextSize, paperScale, paragraphBreak, paragraphEdge, paragraphLength, paragraphMetrics, printTabs, rowPitch } from "./metrics";
+import { applyParagraphIndent, defaultTextSize, paperScale, paragraphBreak, paragraphEdge, paragraphLength, paragraphMetrics, printTabs, rowPitch } from "./metrics";
 import { cellAppearance, type cellStyles, tableColor } from "./cellStyles";
 import type { DrawingStyles } from "./drawing";
 import { lineWriter } from "./runs";
@@ -235,6 +235,7 @@ export function readTable(data: Binary, at: number, id: string, figure: (start: 
           target.textStyle = { ...font, size };
           const leading = data.signedWord(trailer + 2);
           target.style = paragraphMetrics(size, data.paragraphPitch(trailer), style.indents, leading, style.align);
+          applyParagraphIndent(target.style, style.spacing, style.indents?.[0]);
           const gap = paragraphLength(size, leading);
           if (target.style.linePixels && !target.inlines.some(i => i.kind === "text" &&
             (i.style.vertical || i.style.size && i.style.size !== size))) {

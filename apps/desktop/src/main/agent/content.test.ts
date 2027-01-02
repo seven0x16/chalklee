@@ -467,15 +467,19 @@ describe("AgentWorkspaceService content edits", () => {
     expect(renderDocx).toHaveBeenCalledWith(expect.any(Uint8Array), { answers: true, analysis: false, solutionPlacement: "end", answerSpace: true, notes: false });
   });
 
-  it("refuses disabled WSD exports before rendering or creating a file", async () => {
+  it("exports a whole student WSD without notes or overwriting an original", async () => {
     await writeFile(path.join(root, "试卷.chalklee"), await createChalkLeeArchive(sample()));
     await writeFile(path.join(root, "原稿.wsd"), "original");
     const renderWsd = vi.fn(async () => new TextEncoder().encode("generated"));
     const exporting = new AgentWorkspaceService({ workspace: async () => root, editorUrl: () => "", changed, renderWsd });
     const options = { format: "wsd" as const, answers: false, analysis: false, notes: true, name: "原稿.wsd" };
-    await expect(exporting.exportDocument("试卷.chalklee", options)).rejects.toThrow("暂不支持导出 EE");
+    await expect(exporting.exportDocument("试卷.chalklee", { ...options, pages: [1] })).rejects.toThrow("不能按页导出");
     expect(renderWsd).not.toHaveBeenCalled();
-    await expect(readFile(path.join(root, "原稿（2）.wsd"))).rejects.toMatchObject({ code: "ENOENT" });
+    const result = await exporting.exportDocument("试卷.chalklee", options);
+    expect(renderWsd).toHaveBeenCalledTimes(1);
+    expect(renderWsd).toHaveBeenCalledWith(expect.any(Uint8Array), expect.objectContaining({ version: "student", notes: false }));
+    expect(result.path).toBe(path.join(root, "原稿（2）.wsd"));
+    expect(await readFile(result.path, "utf8")).toBe("generated");
     expect(await readFile(path.join(root, "原稿.wsd"), "utf8")).toBe("original");
   });
 

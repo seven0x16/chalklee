@@ -5,6 +5,95 @@ import type { WordSourceEntry } from "./wordSource";
 
 const plainText = (p: WordParagraph) => p.inlines.map(i => i.kind === "text" ? i.text : "").join("").replace(/\s/g, "");
 
+/** Match a separate key only when every entry has a unique numbered
+ * prompt and native answer/analysis paragraphs. Keep print order intact
+ * in the preview. Ambiguous keys stay together for the teacher to check. */
+export function eeCollectedSolutions(blocks: WordBlock[], warnings: Set<string>): WordBlock[] {
+  const title = (b: WordBlock) => b.kind === "paragraph" && !b.drawings?.length && !b.bookmarks?.length &&
+    b.inlines.every(i => i.kind === "text") ? plainText(b) : "";
+  const role = (b: WordBlock) => b.exerciseRole ?? (b.kind === "paragraph" ? b.styleId : undefined);
+  const start = blocks.findLastIndex(b => b.kind === "paragraph" && b.heading && b.pageBreakBefore &&
+    /^参考(?:答案(?:与解析)?|解析)$/.test(title(b)));
+  const prompt = new Map<string, number>();
+  const headings = new Set<string>();
+  const register = (key: string, at: number) => prompt.set(key, prompt.has(key) ? -1 : at);
+  // A numbered subquestion has a second native counter. Its plain marker
+  // can be identical to the parent's. Use the printed parentheses instead.
+  const body = blocks.slice(0, start < 0 ? blocks.length : start);
+  const children = new Map<number, Map<string, number>>();
+  let parent = -1;
+  let section = "";
+  for (let i = 0; i < body.length; i++) {
+    const b = body[i];
+    if (b.kind === "paragraph" && b.heading && b.heading > 1) {
+      section = title(b);
+      if (section) headings.add(section);
+    }
+    if (b.kind !== "paragraph" || role(b) !== "ee-question") {
+      if (role(b) === "ee-prose" || b.kind === "paragraph" && b.heading) parent = -1;
+      continue;
+    }
+    const part = b.print?.label?.match(/^（(\d{1,2})）$/);
+    if (part && parent >= 0 && Number(part[1]) === (children.get(parent)?.size ?? 0) + 1) {
+      const group = children.get(parent) ?? new Map<string, number>();
+      body[i] = { ...b, exerciseRole: "ee-continuation", marker: part[0], markerFollow: "nothing" };
+      while (i + 1 < body.length && role(body[i + 1]) === "ee-continuation") i++;
+      group.set(part[1], i);
+      children.set(parent, group);
+      continue;
+    }
+    parent = -1;
+    const number = b.marker?.match(/^(\d{1,5})[．.、]$/)?.[1];
+    if (!number || part) continue;
+    while (i + 1 < body.length && role(body[i + 1]) === "ee-continuation") i++;
+    parent = i;
+    register(number, i);
+    if (section) register(section + "/" + number, i);
+  }
+  if (start < 0) return body;
+  if (!start || start + 1 === blocks.length) return blocks;
+  const attached = new Map<number, WordBlock[]>();
+  const unmatched = () => {
+    warnings.add("卷末解答与题号未能逐一对应，已保留原顺序。导出学生版前请核对卷末内容。");
+    return blocks;
+  };
+  section = "";
+  for (let i = start + 1; i < blocks.length;) {
+    const b = blocks[i++];
+    if (b.kind === "paragraph" && b.heading) {
+      section = title(b);
+      if (!headings.has(section) || i === blocks.length || role(blocks[i]) !== "ee-prose") return unmatched();
+      continue;
+    }
+    const label = title(b);
+    const number = label.match(/^第(\d{1,5})题$/)?.[1] ?? label.match(/^题组(\d{1,5})$/)?.[1];
+    if (!number || role(b) !== "ee-prose") return unmatched();
+    const at = prompt.get(section ? section + "/" + number : number);
+    if (at === undefined || at < 0) return unmatched();
+    const group = children.get(at);
+    if (label.startsWith("题组") !== !!group) return unmatched();
+    const first = i;
+    let rows: WordBlock[] | undefined;
+    while (i < blocks.length && (role(blocks[i]) === "ee-answer" || role(blocks[i]) === "ee-analysis")) {
+      const row = blocks[i++];
+      const run = row.kind === "paragraph" && row.inlines[0];
+      const part = group && run && run.kind === "text" && run.text.match(/^（(\d{1,2})）(?=【(?:答案|解析))/);
+      if (!rows || part) {
+        const target = part ? group.get(part[1]) : group ? [...group.values()].at(-1) : at;
+        if (target === undefined || attached.has(target)) return unmatched();
+        rows = [];
+        attached.set(target, rows);
+      }
+      if (part && row.kind === "paragraph" && run && run.kind === "text")
+        rows.push({ ...row, marker: undefined, inlines: [{ ...run, text: run.text.slice(part[0].length) }, ...row.inlines.slice(1)] });
+      else rows.push(row);
+    }
+    if (i === first) return unmatched();
+  }
+  if (!attached.size) return blocks;
+  return body.flatMap((block, index) => [block, ...(attached.get(index) ?? [])]);
+}
+
 /** A separate response sheet can reuse the exercise styles of the paper
  * it accompanies. Match a repeated title and the grid's question numbers
  * before treating the rest of that sheet as ordinary editable content. */

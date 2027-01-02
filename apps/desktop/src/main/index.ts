@@ -1,6 +1,5 @@
 import { workspaceListing } from "../shared/workspaceListing";
 import { assertNotChalkLeeOriginal, assertPdfPageCount, availableExportPath, availablePdfExportPath, exportSuffix, safeExportName, studentExportName, validatedPdfPage, validatedPrintScale } from "./workspace/pdfExport";
-import { assertExportFormatEnabled } from "../shared/document/output";
 import { saveWsdExport } from "./workspace/wsdExport";
 import { renderChalkLeeWsd, renderChalkLeeDocx, setDocxDefaultFonts } from "./workspace/docxExport";
 import { createChalkLeeMarkdown } from "../shared/document/mdExport";
@@ -1048,7 +1047,6 @@ async function browserDownload(input: BrowserDownloadRequest): Promise<BrowserDo
   const root = currentWorkspace().root;
   if (!root) throw new Error("尚未打开工作区。");
   const { format, request } = input ?? {} as BrowserDownloadRequest;
-  assertExportFormatEnabled(format);
   if (format === "whiteboard-pdf") {
     assertWorkspaceChalkLeePath(root, request.sourcePath);
     const pdf = await whiteboardPdf(request);
@@ -2522,7 +2520,6 @@ function registerIpc(): void {
   });
 
   for (const format of ["docx", "wsd"] as const) handleDesktop(`chalklee:export-${format}`, async (event, request: ExportChalkLeeEditableRequest) => {
-    assertExportFormatEnabled(format);
     if (!workspaceRoot) throw new Error("尚未打开工作区。");
     const root = workspaceRoot;
     const sourcePath = assertWorkspaceChalkLeePath(root, request.sourcePath);

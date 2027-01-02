@@ -105,6 +105,8 @@ export interface ParagraphStyle {
   left?: number;
   right?: number;
   indent?: number;
+  /** First-line indent in ems when the source uses character-relative units. */
+  indentChars?: number;
   lineHeight?: number;
   linePixels?: number;
   lineRule?: "auto" | "exact" | "atLeast";
@@ -136,6 +138,8 @@ export interface WordPrintBlank {
 
 export interface WordPrintMathRun {
   inline: number; start: number; end: number;
+  /** Math input mode, independent of the font used for prose. */
+  formula?: boolean;
   face?: "FS Math Type" | "fzletter" | "PM Extra" | "Times New Roman";
   blank?: WordPrintBlank;
 }

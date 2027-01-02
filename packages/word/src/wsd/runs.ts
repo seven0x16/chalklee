@@ -22,7 +22,7 @@ export function lineWriter(data: Binary, run: number, inlines: WordInline[], fon
   };
   const tabs: number[] = [];
   const writeRun = (value: string, controls?: number) => {
-    if (!skipControls && !fonts?.size && !math?.size && !colors?.latinFaces?.size && !colors?.symbolFaces?.size && !colors?.inks?.size && !colors?.tabs?.size) {
+    if (!skipControls && !fonts?.size && !math?.size && !colors?.latinFaces?.size && !colors?.symbolFaces?.size && !colors?.inks?.size && !colors?.backgrounds?.size && !colors?.tabs?.size) {
       return text(value);
     }
     // Character counts skip embedded objects, so a single run can
@@ -52,8 +52,11 @@ export function lineWriter(data: Binary, run: number, inlines: WordInline[], fon
       // A run may specify just a palette slot. Resolve only explicit ink
       // here so unstyled text can still inherit its paragraph color.
       const color = ink === undefined || !colors ? undefined : printColor(ink, colors);
+      const fill = colors?.backgrounds?.get(key);
+      const background = fill && colors ? printColor(fill, colors) : undefined;
       const content = decodeSymbolRun(value.slice(offset, offset + n), colors?.symbolFaces?.get(key));
-      text(content, color && color !== style?.color ? { ...style, color } : style);
+      text(content, background || (color && color !== style?.color)
+        ? { ...style, ...(color && { color }), ...(background && { background }) } : style);
       // Math and prose can share the same direct style. Keep their
       // boundaries for printing without splitting editable runs.
       const formula = math?.has(key);
@@ -64,8 +67,8 @@ export function lineWriter(data: Binary, run: number, inlines: WordInline[], fon
           const begin = item.text.length - content.length;
           const add = (start: number, end: number, family = face) => {
             const last = mathRuns.at(-1);
-            if (last?.inline === inline && last.end === start && last.face === family && !last.blank) last.end = end;
-            else mathRuns.push({ inline, start, end, face: family });
+            if (last?.inline === inline && last.end === start && last.face === family && last.formula === formula && !last.blank) last.end = end;
+            else mathRuns.push({ inline, start, end, face: family, formula });
           };
           if (formula && !face && !style?.font && colors?.typography) {
             let start = begin;

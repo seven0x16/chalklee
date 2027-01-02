@@ -18,10 +18,11 @@ describe("ChalkLee tool catalog", () => {
     for (const surface of ["assistant", "mcp"] as const) {
       const tool = chalkLeeTools(surface).find(t => t.name === "document_export")!;
       const request = { path: "试卷.chalklee" };
-      expect(toolDescription(tool, surface)).not.toContain("format:wsd");
+      expect(toolDescription(tool, surface)).toContain("format:wsd");
       expect(toolArguments(tool, request).format).toBe("pdf");
       expect(toolArguments(tool, { ...request, format: "docx" }).format).toBe("docx");
-      expect(() => toolArguments(tool, { ...request, format: "wsd" })).toThrow("参数无效");
+      expect(toolArguments(tool, { ...request, format: "wsd" }).format).toBe("wsd");
+      expect(() => toolArguments(tool, { ...request, format: "unknown" })).toThrow("参数无效");
     }
   });
 

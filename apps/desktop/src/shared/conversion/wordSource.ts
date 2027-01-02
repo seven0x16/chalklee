@@ -39,7 +39,7 @@ export const importNumberedBlankMatches = (text: string): RegExpMatchArray[] => 
 
 /** Underlined whitespace is a printed answer line; Word often draws it around the blank's number. */
 const blankPlain = (node: ChalkLeeInlineNode) => node.type === "hardBreak" ? "\n" : node.type !== "text" ? "\uFFFC"
-  : !node.marks?.some(mark => mark.type === "underline") ? node.text
+  : !node.marks?.some(mark => mark.type === "underline" && mark.attrs?.style !== "wavy") ? node.text
     : /^[ \t]+$/.test(node.text) ? "_".repeat(node.text.length) : node.text.replace(/[ \t\u3000]{2,}/g, run => "_".repeat(run.length));
 
 /** Short numbered blank/phrase drills sometimes share one physical line.
@@ -250,7 +250,7 @@ export function mergeAdjacentBlanks(content: ChalkLeeInlineNode[], unbracketed =
     let after = index + 1;
     while (after < output.length && output[after].type === "text" && !(output[after] as { text: string }).text.trim()) after++;
     const neighbor = [output[before], output[after]].find(item => item?.type === "blank" && item.attrs.label);
-    if (neighbor) { output.splice(index, 1); index--; continue; }
+    if (neighbor && !node.attrs.answer) { output.splice(index, 1); index--; continue; }
     const previous = output[before];
     if (unbracketed && previous?.type === "text" && /\d[ \t]*$/.test(previous.text)
       && output[after]?.type === "text" && arithmeticBlankSuffix.test((output[after] as { text: string }).text)) continue;

@@ -10,7 +10,7 @@ import { styleEquationRows } from "./equationRows";
 import { choiceLabelWidth, optionLabel } from "./choices";
 import { mathOperator, setCaptionText, usesCjkCells } from "./composition";
 import { legacyCjkFaces } from "./styles";
-import { blankOverlap, bodyAscent, canvasMetrics, defaultTextSize, formulaLeading, framePadding, leaderPitch, mixedLineHeight, paperScale, paragraphEdge, rowPitch, runPitch, songAscent, symbolAscent, tabTextPitch } from "./metrics";
+import { applyParagraphIndent, blankOverlap, bodyAscent, canvasMetrics, defaultTextSize, formulaLeading, framePadding, leaderPitch, mixedLineHeight, paperScale, paragraphEdge, rowPitch, runPitch, songAscent, symbolAscent, tabTextPitch } from "./metrics";
 
 type Paper = NonNullable<WordSection["paperArt"]>;
 const size = defaultTextSize, line = size * 1.5;
@@ -173,6 +173,7 @@ export function printBlocks(blocks: WordBlock[], width: number, pageHeight = Inf
       }
     }
     if (i === blocks.length - 1 && !block.pageBreakAfter) style.after = 0;
+    if (metrics && block.styleId === "ee-prose" && !block.optionStarts) applyParagraphIndent(style, print.spacing);
     if (block.heading && !print.illustrated) {
       // On a numbered heading, the hanging indent reserves a column
       // for the marker. Wrapped lines start under the heading text.

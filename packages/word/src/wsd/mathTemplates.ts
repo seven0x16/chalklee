@@ -128,26 +128,33 @@ export function matrix(mode: number, variant: number, cells: Expression[], align
   const values = Array.from({ length: rows }, (_, i) => cells.slice(i * columns, (i + 1) * columns));
   const vertical = new Map<number, string>(), horizontal = new Map<number, string>();
   for (const rule of rules) {
-    const index = rule & 15, betweenRows = rule & 128;
-    if (!index || index >= (betweenRows ? rows : columns)) continue;
+    // The low nibble is the zero-based cell before the rule. The final
+    // row or column can carry an outside border.
+    const index = (rule & 15) + 1, betweenRows = rule & 128;
+    if (index > (betweenRows ? rows : columns)) continue;
     const kind = rule >> 4 & 3;
-    (betweenRows ? horizontal : vertical).set(index, kind === 2 ? "dotted" : kind === 3 ? "dashed" : "solid");
+    (betweenRows ? horizontal : vertical).set(index, ["thin", "solid", "dashed", "dotted"][kind]);
   }
-  if (cells.length === 1 || !vertical.size && !horizontal.size && (variant & 15) === 1 && align.every(v => v === 1)) return grid(values, "matrix");
+  if (!vertical.size && !horizontal.size && (cells.length === 1 || (variant & 15) === 1 && align.every(v => v === 1))) return grid(values, "matrix");
+  const solid = (rule: string) => rule === "solid" || rule === "thin";
+  const vline = (rule?: string) => !rule ? "" : solid(rule) ? "|" : ":";
+  const hline = (rule: string) => solid(rule) ? "\\hline " : "\\hdashline ";
+  const pen = (rule: string) => rule === "thin" ? ".035em solid" : rule === "solid" ? ".07em solid" : ".05em " + rule;
   const format = values[0].map((_, i) => {
-    const rule = vertical.get(i);
-    return (rule ? rule === "solid" ? "|" : ":" : "") + columnAlign(align[i]);
-  }).join("");
+    return vline(vertical.get(i)) + columnAlign(align[i]);
+  }).join("") + vline(vertical.get(columns));
   const body = values.map((row, i) => {
     const rule = horizontal.get(i);
-    return (rule ? rule === "solid" ? "\\hline " : "\\hdashline " : "") + row.map(v => v.latex).join("&");
-  }).join("\\\\");
+    return (rule ? hline(rule) : "") + row.map(v => v.latex).join("&");
+  }).join("\\\\") + (horizontal.has(rows) ? "\\\\" + hline(horizontal.get(rows)!) : "");
   const attributes = variant & 12 ? ` data-ee-equal="${variant & 12}"` : "";
   const ml = values.map((row, i) => "<mtr>" + row.map((v, j) => {
     const code = align[i * columns + j], style: string[] = [];
     if ((variant & 3) !== 1) style.push("vertical-align:" + (variant & 3 ? "bottom" : "top"));
-    if (vertical.has(j)) style.push(`border-left:.05em ${vertical.get(j)} currentColor`);
-    if (horizontal.has(i)) style.push(`border-top:.05em ${horizontal.get(i)} currentColor`);
+    if (vertical.has(j)) style.push("border-left:" + pen(vertical.get(j)!) + " currentColor");
+    if (horizontal.has(i)) style.push("border-top:" + pen(horizontal.get(i)!) + " currentColor");
+    if (j + 1 === columns && vertical.has(columns)) style.push("border-right:" + pen(vertical.get(columns)!) + " currentColor");
+    if (i + 1 === rows && horizontal.has(rows)) style.push("border-bottom:" + pen(horizontal.get(rows)!) + " currentColor");
     return alignedCell(v.ml, code, style);
   }).join("") + "</mtr>").join("");
   return { latex: `\\begin{array}{${format}}${body}\\end{array}`, ml: `<mtable data-ee-matrix=""${attributes}>${ml}</mtable>` };

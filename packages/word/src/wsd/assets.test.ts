@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { WsdAssets } from "./assets";
 import { parseWsd } from "./document";
-import { checkWsdSize, WsdAssetLimitError } from "./limits";
+import { checkWsdImageSize, checkWsdSize, WsdAssetLimitError, WsdOutputSizeError } from "./limits";
 import { writeWsd } from "./write";
 
 describe("EE picture storage", () => {
@@ -54,5 +54,9 @@ describe("EE picture storage", () => {
     const limit = 100 * 1024 * 1024;
     expect(() => checkWsdSize(limit)).not.toThrow();
     expect(() => checkWsdSize(limit + 1)).toThrow(/100 MB/);
+    const picture = 16 * 1024 * 1024;
+    expect(() => checkWsdImageSize(picture, limit)).not.toThrow();
+    expect(() => checkWsdImageSize(picture + 1, limit)).toThrow(WsdOutputSizeError);
+    expect(() => checkWsdImageSize(picture, limit + 1)).toThrow(WsdOutputSizeError);
   });
 });

@@ -15,6 +15,8 @@ const symbols: Record<string, string> = {
   "∠": "angle", "△": "triangle", "∽": "backsim", "≌": "cong", "°": "degree", "′": "prime", "″": "prime\\prime", "‴": "prime\\prime\\prime",
   "∑": "sum", "∏": "prod", "∐": "coprod", "∫": "int", "∬": "iint", "∭": "iiint", "∮": "oint", "⋃": "bigcup", "⋂": "bigcap",
   "ℝ": "mathbb{R}", "ℤ": "mathbb{Z}", "ℕ": "mathbb{N}", "ℚ": "mathbb{Q}", "ℂ": "mathbb{C}", "ℓ": "ell",
+  "ℙ": "mathbb{P}", "ℍ": "mathbb{H}", "∖": "setminus", "⊄": "not\\subset", "⊅": "not\\supset",
+  "⊈": "nsubseteq", "⊉": "nsupseteq", "≢": "not\\equiv",
   "…": "ldots", "⋯": "cdots", "⋮": "vdots", "⋱": "ddots", "⊕": "oplus", "⊗": "otimes", "⊙": "odot",
   "⌊": "lfloor", "⌋": "rfloor", "⌈": "lceil", "⌉": "rceil", "⟨": "langle", "⟩": "rangle", "〈": "langle", "〉": "rangle"
 };

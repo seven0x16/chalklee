@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { importAppearance } from "./importDocument";
 import { prepareStructuredImport, prepareWordImport, type ImportWordImage } from "./prepareWord";
-import { defaultPage, type WordAsset, type WordDocument, type WordInline } from "@chalklee/word";
+import { defaultPage, parseWsd, writeWsd, type WordAsset, type WordDocument, type WordInline } from "@chalklee/word";
 import { wordSourceEntries } from "./wordSource";
 import type { PreparedImport } from "./types";
 import { docFixture, join, nativeEquationFixture, pictureFixture, pngFixture, sprm } from "../../../../../packages/word/test-fixtures/binaryDoc";
@@ -59,6 +59,72 @@ const mtef = [5, 1, 0, 7, 0, 68, 83, 77, 84, 55, 0, 1, 1, 0, 2, 0, 131, 120, 0, 
 const object = (id: string) => '<w:object><v:shape style="width:48pt;height:24pt"><v:imagedata r:id="image"/></v:shape><o:OLEObject ProgID="Equation.DSMT4" r:id="' + id + '" ObjectID="' + id + '"/></w:object>';
 
 describe("EE form conversion", () => {
+  it("separates a choice from its punctuation and flags answers nested inside math without changing ordinary underlines", async () => {
+    const doc = parseWsd(writeWsd({
+      width: 595, height: 842, margins: { left: 36, top: 36, right: 36, bottom: 36 },
+      columns: 1, gap: 0, size: 12, chinese: "宋体", latin: "Times New Roman"
+    }, [
+      { parts: [{ template: 0x14, mode: 0xb001, slots: [[{ text: "AB" }]] }] },
+      { parts: [{ template: 0x12, mode: 1, slots: [[{ template: 0x10, mode: 30, slots: [[{ text: "42" }]] }]] }] }
+    ]));
+    doc.sections[0].blocks.push({ kind: "paragraph", id: "choice", styleId: "ee-prose", style: {}, textStyle: { size: 16 },
+      inlines: [{ kind: "text", text: "（甲）。", style: {}, printChoice: { length: 3, text: "（　　）" } }] });
+    const result = await prepareStructuredImport({
+      sourcePath: "/workspace/fields.wsd", sourceHash: "s", page: importAppearance().page, units: [], warnings: []
+    }, doc, new AbortController().signal, async () => null);
+    expect(result.units.flatMap(u => u.blocks)).toMatchObject([
+      { type: "blockMath", attrs: { latex: "\\underline{AB}" } },
+      { type: "blockMath", attrs: { latex: "\\sqrt{\\underline{42}}" } },
+      { type: "paragraph", content: [{ text: "（" }, { type: "blank", attrs: { answer: "甲" } }, { text: "）" }, { text: "。" }] }
+    ]);
+    expect(result.warnings).toContainEqual(expect.stringContaining("填空框嵌在公式内部"));
+  });
+
+  it("keeps an ambiguous solution key in place instead of choosing between repeated question numbers", async () => {
+    const row = (text: string, styleId: string) => ({ kind: "paragraph" as const, id: text, styleId, style: {}, textStyle: {},
+      inlines: [{ kind: "text" as const, text, style: {} }] });
+    const result = await prepareStructuredImport({
+      sourcePath: "/workspace/exam.wsd", sourceHash: "s", page: importAppearance().page, units: [], warnings: []
+    }, { format: "wsd", warnings: [], assets: [], sections: [{ page: defaultPage(), header: [], footer: [], blocks: [
+      { ...row("求和。", "ee-question"), marker: "1．" },
+      { ...row("求差。", "ee-question"), marker: "1．" },
+      { ...row("参考答案", ""), heading: 2, pageBreakBefore: true },
+      row("第 1 题", "ee-prose"), row("【答案】五", "ee-answer")
+    ] }] }, new AbortController().signal, async () => null);
+    expect(bodyText(result)).toMatch(/求和。.*求差。.*参考答案.*第 1 题.*五/);
+    expect(result.warnings).toContainEqual(expect.stringContaining("核对卷末内容"));
+  });
+
+  it("keeps tab alignment and joins math runs with scripts without consuming shortcuts or incomplete intervals", async () => {
+    const bytes = writeWsd({
+      width: 595, height: 842, margins: { left: 36, top: 36, right: 36, bottom: 36 },
+      columns: 1, gap: 0, size: 12, chinese: "宋体", latin: "Times New Roman"
+    }, [
+      { firstLineIndentChars: 2, tabStops: [{ positionPt: 144, align: "right" }], parts: [
+        { text: "班级\t成绩", background: "#ffee88", emphasis: true }
+      ] },
+      { parts: [{ text: "解方程 " }, { template: 0x16, mode: 0x50, slots: [[{ text: "x", math: true, italic: true }], [{ text: "2", math: true }]] },
+        { text: "−2", math: true }, { text: "x", math: true, italic: true }, { text: "+1=0", math: true },
+        { text: "，按 " }, { text: "Ctrl", math: true, italic: true }, { text: "+A", math: true }, { text: "。" },
+        { text: "x∈(1", math: true }, { text: "，2)" }, { text: "    注意", underline: true, wavy: true },
+        { text: "(x−3", math: true }, { template: 0x16, mode: 0x50, slots: [[{ text: ")", math: true }], [{ text: "2", math: true }]] },
+        { text: "=0", math: true }] },
+      { parts: [{ text: "求和 " }, { template: 0x19, mode: 0x300, slots: [[{ text: "n" }], [{ text: "i=1" }]] }] }
+    ]);
+    const doc = parseWsd(bytes);
+    const result = await prepareStructuredImport({
+      sourcePath: "/workspace/math.wsd", sourceHash: "s", page: importAppearance().page, units: [], warnings: []
+    }, doc, new AbortController().signal, async () => null);
+    const [heading, line, sum] = result.units.flatMap(u => u.blocks);
+    expect(heading).toMatchObject({ attrs: { firstLineIndentChars: 2, firstLineIndentPt: 24,
+      tabStops: [{ positionPt: 144, align: "right" }] }, content: [{ text: "班级\t成绩",
+      marks: [{ type: "textStyle", attrs: { backgroundColor: "#ffee88", emphasis: "dot" } }] }] });
+    if (line.type !== "paragraph") throw new Error("Expected a paragraph");
+    expect(line.content?.filter(i => i.type === "mathInline").map(i => i.attrs.latex)).toEqual(["x^{2}-2x+1=0", "(x-3)^{2}=0"]);
+    expect(line.content?.map(i => i.type === "text" ? i.text : "").join("")).toBe("解方程 ，按 Ctrl+A。x∈(1，2)    注意");
+    expect(sum).toMatchObject({ content: [{ text: "求和 " }, { type: "mathInline", attrs: { latex: "\\sum\\limits_{i=1}^{n}" } }] });
+  });
+
   it("keeps a thin diagram, even in a table, and discards only a verified blank layer", async () => {
     const svg = '<svg viewBox="0 0 90 2"><text x="91" y="2">x</text></svg>';
     const row = { kind: "paragraph" as const, id: "p", style: {}, textStyle: {}, styleId: "ee-prose",

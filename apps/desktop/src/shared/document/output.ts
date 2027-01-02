@@ -1,14 +1,6 @@
 import { chalkLeeGroupContinuesNumbers, type ChalkLeeDocument, type ChalkLeeQuestionNode, type ChalkLeeQuestionGroupNode } from "@chalklee/format";
 import { chalkLeeQuestionNumbers } from "./numbering";
 
-// Keep WSD output unavailable until exported files reopen in EE on Windows.
-// Existing EE originals can still be opened and converted.
-export const WSD_EXPORT_ENABLED = false;
-
-export function assertExportFormatEnabled(format: string) {
-  if (format === "wsd" && !WSD_EXPORT_ENABLED) throw new Error("暂不支持导出 EE 文档，请选择其他格式。");
-}
-
 export type PaperVersion = "student" | "teacher";
 
 export interface DocumentOutputOptions {

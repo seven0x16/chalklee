@@ -18,7 +18,7 @@ import { ChoiceFields, choiceStyle, detachOptions, printVisibility, QuestionLayo
 import { readColumns } from "./columns";
 import { canvasTable, compactCell, dataTableEnd, finishTableText, framedTableEnd, isTableAnchor, positionTable, readTable, setCellTabs, type TableTextPart } from "./table";
 import { Binary, bookmarkEnd, frameEnd, isCanvas, nextDrawing, readBoxHeader, readCanvasAnchor, readLine } from "./binary";
-import { answerPitch, answerSpaces, blankPitch, defaultTextSize, paperScale, paragraphLength, paragraphMetrics, printTabs, questionBefore, type AnswerSpace } from "./metrics";
+import { answerPitch, answerSpaces, applyParagraphIndent, blankPitch, defaultTextSize, paperScale, paragraphLength, paragraphMetrics, printTabs, questionBefore, type AnswerSpace } from "./metrics";
 import { draw, drawingTheme, masterLayers, type DrawingStyles, type PictureCache, type Thumbnail } from "./drawing";
 import { appendEquation, readEquation } from "./formula";
 
@@ -199,7 +199,7 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
   let guide = false, topic = false;
   let slideNumber = 0, previousType = 0;
   let pendingChoice: { mark: Extract<WordInline, { kind: "text" }>; answer: string } | undefined;
-  const flushChoice = () => {
+  const flushChoice = (hasAnswer = false) => {
     if (!pendingChoice) return;
     const { mark, answer } = pendingChoice;
     pendingChoice = undefined;
@@ -210,6 +210,7 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
     const blank = "（　　）";
     mark.text = blank + mark.text.slice(mark.printChoice.length);
     mark.printChoice.length = blank.length;
+    if (hasAnswer) return;
     add({ ...paragraph(""), styleId: "ee-answer", marker: "【答案】", markerStyle: { bold: true }, printHidden: true,
       inlines: [{ kind: "text", text: answer, style: {} }] });
   };
@@ -603,6 +604,9 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
         const headerKey = (localHeader ?? style?.header) || (flow.header === undefined ? undefined : sequence?.headers.get(flow.header));
         const header = headerKey ? directory?.markers.get(headerKey) : undefined;
         const caption = header && header.prefix + header.suffix;
+        // Keep the author's distance separate from the minimum gap
+        // inserted between questions for print.
+        const paragraphBefore = metrics?.before;
         if (metrics && !block.printHidden) {
           if (flow.before && !style?.pageBreak) metrics.before = questionBefore(flow.before, metrics.before, previousAfter);
           previousAfter = metrics.after ?? 0;
@@ -737,7 +741,10 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
           blankLines = 0; blankHeight = 0;
           writtenHeight = answerHeight = answerMinimum = 0;
         }
-        block.style = { lineHeight: 1.55, after: 6 };
+        block.style = metrics ? { lineHeight: (metrics.linePixels ?? size * 1.5) / size, after: metrics.after ?? 0,
+          before: paragraphBefore, left: metrics.left, right: metrics.right, indent: metrics.indent } : { lineHeight: 1.55, after: 6 };
+        applyParagraphIndent(block.style, style?.spacing, style?.indents?.[0]);
+        if (style?.tabs !== undefined) block.style.tabStops = details?.tabs.get(style.tabs);
         block.textStyle = { size: 16 };
         const firstBlock = tableParts.length ? rowStart : blocks.length;
         block.pageBreakBefore = !!firstBlock && (firstBlock === before || !!style?.pageBreak);
@@ -799,7 +806,7 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
         } else if (caption && !plain.startsWith(caption)) {
           block.marker = caption;
           block.markerFollow = "nothing";
-        } else if (!caption && (type === 10 || type === 9) && previousType !== type && !/^【(答案|解析|解答|详解|参考答案)】/.test(plain)) {
+        } else if (!caption && (type === 10 || type === 9) && previousType !== type && !/^【(?:答案|解析|解答|详解|参考答案|备注)(?:（AI）)?】/.test(plain)) {
           block.marker = type === 10 ? "【解析】" : "【答案】";
           block.markerStyle = { bold: true };
         }
@@ -823,8 +830,8 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
           block.style.align = hasMasters && style ? style.align ?? "left" : "center";
           block.style.keepNext = block.inlines[0].height! < 80;
         }
-        if (type === 9) pendingChoice = undefined;
-        if (block.styleId !== "ee-continuation") flushChoice();
+        if (block.styleId !== "ee-continuation") flushChoice(block.styleId === "ee-answer" &&
+          (!!plain.replace(/^【(?:参考)?答案】/, "").trim() || block.inlines.some(i => i.kind !== "text")));
         if (type === 8 && choices.length === 1) {
           const { index, answer } = choices[0];
           const mark = block.inlines[index];
@@ -979,7 +986,7 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
   // A trailing paragraph gap has no following content to separate.
   // Do not let the fallback line spacing create a blank final sheet.
   const last = blocks.at(-1);
-  if (last?.kind === "paragraph" && !last.pageBreakAfter) last.style.after = 0;
+  if (last?.kind === "paragraph" && !last.pageBreakAfter && !last.print?.metrics) last.style.after = 0;
   if (masters && (!allGraphic || masters.some(master => master.slides))) {
     const printed = textSections(data, masters, starts, offsets, blocks, images, store);
     if (printed) {

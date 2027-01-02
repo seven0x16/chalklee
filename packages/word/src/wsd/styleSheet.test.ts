@@ -12,7 +12,8 @@ import { readColumns } from "./columns";
 import { columnOffset } from "./choices";
 import { StyleReader } from "./styleReader";
 import { readStyleSheet } from "./styleSheet";
-import { characterStyles, readBullets } from "./styles";
+import { characterStyles, readBullets, readDocumentFields, readFontSettings } from "./styles";
+import { writeWsd } from "./write";
 
 const word = (v: number) => [v & 255, v >>> 8 & 255];
 const int = (v: number) => [...word(v), ...word(v >>> 16)];
@@ -70,6 +71,53 @@ function boundPaper(backgroundKey: number, spacing: number, bodies: number[][], 
 }
 
 describe("EE style directory", () => {
+  it("reads the tab anchor independently of the leader", () => {
+    const bytes = Uint8Array.from([...word(1), ...word(3), ...word(3), 3, ...int(1500 | 2 << 24),
+      ...int(2000 | 0x10 << 24), ...int(3000 | 0x21 << 24)]);
+    const input = new StyleReader(new Binary(bytes), 0, bytes.length);
+    expect(readParagraphDetails(input, 0x40).tabs.get(3)).toEqual([
+      { position: 1500 * paperScale, align: "left", leader: "hyphen" },
+      { position: 2000 * paperScale, align: "center", leader: undefined },
+      { position: 3000 * paperScale, align: "right", leader: "dot" }
+    ]);
+  });
+
+  it("assigns mathematical glyphs a face with a minus sign, including in mixed prose", () => {
+    const bytes = writeWsd({
+      width: 595, height: 842, margins: { left: 36, top: 36, right: 36, bottom: 36 },
+      columns: 1, gap: 0, size: 12, chinese: "宋体", latin: "Times New Roman"
+    }, [{ parts: [{ text: "若−1" }, { text: "x∉ℚ", math: true }] }]);
+    const { sheetStyles } = readStyleSheet(new Binary(bytes))!;
+    const offset = Buffer.from(bytes).indexOf(Buffer.from("若−1x∉ℚ", "utf16le"));
+    expect(offset).toBeGreaterThan(0);
+    const reader = new StyleReader(new Binary(bytes), offset + 12, bytes.length);
+    const runs = Array.from({ length: 4 }, () => [reader.word(), sheetStyles.baseFaces.get(reader.word())]);
+    expect(runs).toEqual([[1, "宋体"], [1, "Cambria Math"], [1, "宋体"], [3, "Cambria Math"]]);
+  });
+
+  it("exports a face-name bound above every key, even when fonts share a family", () => {
+    const bytes = writeWsd({
+      width: 595, height: 842, margins: { left: 36, top: 36, right: 36, bottom: 36 },
+      columns: 1, gap: 0, size: 12, chinese: "宋体", latin: "Times New Roman"
+    }, [{ parts: [{ text: "题目" }, { text: "正文", font: "楷体" }, { text: "重点", font: "楷体", bold: true }] }]);
+    // The import reader tolerates an inclusive bound, but EE rejects it.
+    // Check the serialized directory before any fallback or normalization.
+    const reader = new StyleReader(new Binary(bytes), 20, bytes.length - 8);
+    readDocumentFields(reader);
+    readFontSettings(reader);
+    readLineBreaks(reader);
+    reader.take(8); // two directory masks, no pictures or string resources
+    const runs = reader.word(), count = reader.word(), bound = reader.word();
+    const names = [];
+    for (let i = 0; i < count; i++) {
+      expect(reader.word()).toBeLessThan(bound);
+      names.push(reader.string());
+      reader.skipString();
+    }
+    expect(names.sort()).toEqual(["宋体", "Times New Roman", "楷体"].sort());
+    expect(reader.word()).toBe(runs - 1);
+  });
+
   it("distinguishes RGB cell colors from unset style inks in the same early directory", () => {
     const bytes = Uint8Array.from([...zero(8), ...int(0x01050005), ...word(1), ...word(0), ...word(0),
       ...word(0x4001), ...int(0), 1, 3, ...int(0x207070), ...int(0x207070), ...int(0x01b201), ...word(77)]);

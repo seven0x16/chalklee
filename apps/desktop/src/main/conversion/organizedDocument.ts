@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { chalkLeeQuestionLabelValue, type ChalkLeeArchiveAssetInput, type ChalkLeeDocument } from "@chalklee/format";
+import { chalkLeeBlankOwnAnswer, chalkLeeStemBlanks } from "../../shared/document/answersInStem";
 import type { ImportNotice, PreparedImport } from "../../shared/conversion/types";
 import { importPunctuatedQuestionStart, importQuestionAnchors } from "../../shared/conversion/questionAnchors";
 import { normalizeImportLayout } from "./importLayout";
@@ -40,12 +42,35 @@ export function settleOrganizedDocument(document: ChalkLeeDocument, input: Organ
   // Two sets of choices in one question mean the number of the next question went unread: it is put back as a question.
   const notices: ImportNotice[] = splitSecondChoiceRuns(document);
   groupMaterials(document);
+  if (document.provenance?.sources.some(source => source.type === "wsd")) restoreFieldAnswers(document);
   applyImportScores(document); layout?.(document); normalizeImportLayout(document, input);
   joinBrokenLines(document);
   // Last, when the pictures have their sizes and the page its columns.
   arrangePictureRows(document, input);
   notices.push(...missingChoiceNotices(document));
   return { notices, removedFormulas };
+}
+
+// Outside questions the line owns its answer. Inside a question the
+// teacher's edition reads the answer region instead. Give a separate key
+// or a worked answer priority, even when imported from a later section.
+function restoreFieldAnswers(document: ChalkLeeDocument) {
+  walk(document.content, node => {
+    if (node.type !== "question" || node.content.some((part: { type: string }) => part.type === "questionAnswer")) return;
+    const fields = chalkLeeStemBlanks(node.content[0]);
+    const answers = fields.map(field => chalkLeeBlankOwnAnswer(field.attrs?.answer));
+    const partial = answers.some(answer => !answer);
+    const content = answers.flatMap((answer, i) => {
+      if (!answer) return [];
+      const prefix = partial ? [{ type: "text", text: "（" + (fields[i].attrs?.label ?? i + 1) + "）" }] : [];
+      return [{ type: "paragraph", attrs: { id: "node_" + randomUUID() }, content: [...prefix, ...answer] }];
+    });
+    if (!content.length) return;
+    const index = node.content.findIndex((part: { type: string }) => part.type === "questionAnalysis");
+    node.content.splice(index < 0 ? node.content.length : index, 0, {
+      type: "questionAnswer", attrs: { id: "node_" + randomUUID() }, content
+    });
+  });
 }
 
 /**
