@@ -37,9 +37,9 @@ function columns(parts: Expression[], terms: boolean) {
 }
 
 const border = ".055em solid currentColor";
-function cell(value: Expression, rule: boolean, style = "") {
+function cell(value: Expression, rule: boolean, style = "", padding = ".19em") {
   const line = rule ? ";border-top:" + border : "";
-  return `<mtd style="padding:.19em .16em${line}${style}">${value.ml}</mtd>`;
+  return `<mtd style="padding:${padding} .16em${line}${style}">${value.ml}</mtd>`;
 }
 
 function table(ml: string[], latex: string[], format: string): Expression {
@@ -63,11 +63,14 @@ function stack(sign: Expression, top: Expression[][], bottom: Expression[][]) {
 
 function division(divisor: Expression, quotient: Expression[][], work: Expression[][], french: boolean) {
   const ml: string[] = [], latex: string[] = [];
+  // With the quotient above the dividend, the hook already reserves
+  // extra height. Keep the successive subtraction rows close together.
+  const term = french ? cell : (value: Expression, rule: boolean, style?: string) => cell(value, rule, style, ".12em");
   const hook = { latex: divisor.latex + "\\,\\big)", ml: divisor.ml +
     '<mrow style="border-right:.07em solid currentColor;border-bottom-right-radius:100%"><mspace width=".48em" height=".94em" depth=".26em"/></mrow>' };
   if (!french) {
     for (const row of quotient) {
-      ml.push(cell(empty, false) + row.map(item => cell(item, false)).join(""));
+      ml.push(term(empty, false) + row.map(item => term(item, false)).join(""));
       latex.push("&" + join(row).latex);
     }
   }
@@ -75,7 +78,7 @@ function division(divisor: Expression, quotient: Expression[][], work: Expressio
   for (let i = 0; i < Math.max(work.length, french ? 1 + quotient.length : 0); i++) {
     const row = work[i] ?? [], rule = !(i % 2) && (!french || i > 0);
     if (shift + row.length > 128) throw new RangeError();
-    const digits = cell(empty, false).repeat(shift) + row.map(item => cell(item, rule)).join("");
+    const digits = term(empty, false).repeat(shift) + row.map(item => term(item, rule)).join("");
     const body = join(row).latex;
     const value = "\\phantom{0}".repeat(shift) + (rule ? `\\overline{${body}}` : body);
     if (french) {
@@ -84,7 +87,7 @@ function division(divisor: Expression, quotient: Expression[][], work: Expressio
         cell(right, i === 1, ";border-left:" + border));
       latex.push(value + "&" + (i === 1 ? `\\overline{${right.latex}}` : right.latex));
     } else {
-      ml.push(cell(i ? empty : hook, false, ";padding-right:0;text-align:right;text-align:-webkit-right") + digits);
+      ml.push(term(i ? empty : hook, false, ";padding-right:0;text-align:right;text-align:-webkit-right") + digits);
       latex.push((i ? "" : hook.latex) + "&" + value);
     }
     // A subtraction line's leading spaces advance the origin of the

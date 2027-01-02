@@ -295,6 +295,17 @@ describe("EE print layout", () => {
   });
   const drawing = (asset: number) => ({ kind: "image" as const, asset, width: 100, height: 100, alt: "图" });
 
+  it("snaps plain CJK prose above and below the baseline without shortening mixed lines", () => {
+    const body = text("ee-prose", 8);
+    body.print = { ...body.print!, font: { font: "宋体", size: 14 }, metrics: { linePixels: 22.4 }, leading: 7 };
+    const mixed = { ...body, inlines: [{ kind: "text" as const, text: "正文A", style: {} }] };
+    const raised = { ...body, inlines: [{ kind: "text" as const, text: "正文", style: { size: 18 } }] };
+    const printed = printBlocks([body, mixed, raised, { ...body, marker: "(1)" }], 400) as WordParagraph[];
+    expect(printed[0].style.linePixels).toBeCloseTo(36 * 64 * paperScale);
+    for (const row of printed.slice(1)) expect(row.style.linePixels).toBeCloseTo(37 * 64 * paperScale);
+    expect(body.print.metrics?.linePixels).toBe(22.4);
+  });
+
   it("separates a hanging question's continuation indent from its first-line artwork", () => {
     const source = text("ee-question", 8);
     source.print!.decoration = { asset: 1, width: 73, height: 22, full: false, labelX: 20, labelY: 12,

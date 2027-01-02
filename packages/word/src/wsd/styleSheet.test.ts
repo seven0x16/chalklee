@@ -591,20 +591,47 @@ describe("EE style directory", () => {
     expect(readBullets(reader).markers.get(1)).toMatchObject({ start, attributes, format: format === 127 ? 31 : format });
   });
 
-  it("applies a paragraph-local caption to just its own row", () => {
-    const source = body(["第一行", "第二行"]);
-    const first = line("第一行");
+  function withFirstCaption(rows: string[], edges?: number[]) {
+    const source = body(rows);
+    const first = line(rows[0]);
     const offset = Buffer.from(source).indexOf(Buffer.from(first)) + first.length + 10;
     source.splice(offset, 1, 4, ...word(6));
     const base = bound(source);
     const { boundary } = readStyleSheet(new Binary(base))!;
     const { mask } = documentWithSheet([]);
-    const styles = new Binary(base).int(mask) | 256;
+    const styles = new Binary(base).int(mask) | 256 | (edges ? 0x8000 : 0);
     const bytes = [...base.slice(0, mask), ...int(styles), ...int(styles), ...base.slice(mask + 8, boundary),
-      ...word(1), ...word(6), ...word(6), 34, ...word(31), ...str("解法"), ...base.slice(boundary, -8)];
-    const blocks = parseWsd(Uint8Array.from([...bytes, ...int(bytes.length + 8), ...int(-1)])).sections[0].blocks;
+      ...edges ?? [], ...word(1), ...word(6), ...word(6), edges ? 162 : 34, ...word(31), ...str("解法"),
+      ...edges ? word(0) : [], ...base.slice(boundary, -8)];
+    return Uint8Array.from([...bytes, ...int(bytes.length + 8), ...int(-1)]);
+  }
+
+  it("applies a paragraph-local caption to just its own row", () => {
+    const blocks = parseWsd(withFirstCaption(["第一行", "第二行"])).sections[0].blocks;
     expect(blocks).toMatchObject([{ marker: "解法", inlines: [{ text: "第一行" }] }, { inlines: [{ text: "第二行" }] }]);
     expect(blocks[1]).not.toHaveProperty("marker");
+  });
+
+  it("attaches a caption's own artwork only to its paragraph, including edge key zero", () => {
+    const edges = [...word(1), ...word(0), ...word(0), 2, ...word(0x2000), ...word(0), 1, 255, ...int(0xff014488),
+      ...word(3), ...[0, 0, 4000, 0, 4000, 2000].flatMap(int), 0, 1, 129, 0,
+      ...word(0), ...int(1050), ...word(0), ...[500, 1100, 1300, 1000, 3500, 0, 0, 4000, 2000].flatMap(int), ...zero(6)];
+    const doc = parseWsd(withFirstCaption(["", "正文"], edges));
+    const [first, second] = doc.sections[0].blocks;
+    expect(first).toMatchObject({ marker: "解法", inlines: [], print: { illustrated: true, edge: 0,
+      decoration: { asset: expect.any(Number) } } });
+    expect(second).not.toHaveProperty("print.decoration");
+  });
+
+  it("keeps the caption and master artwork when a template has no inline text", () => {
+    const input = withFirstCaption([""]);
+    const doc = parseWsd(input);
+    expect(doc.sections).toHaveLength(1);
+    expect(doc.sections[0].blocks).toMatchObject([{ marker: "解法", inlines: [] }]);
+    expect(doc.sections[0].paperArt?.odd?.asset).toBeDefined();
+    const short = input.slice(0, -56);
+    short.set([...int(short.length), ...int(-1)], short.length - 8);
+    expect(() => parseWsd(short)).toThrow("EE 文档");
   });
 
   it("distinguishes a paragraph header and an old question flag from a numbered edge", () => {

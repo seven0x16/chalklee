@@ -569,18 +569,28 @@ function renderDrawing(data: Binary, start: number, end: number, images: Map<num
     const tag = data.word(payload), shapeFlags = data.int(at + 2);
     try {
       let shape = "", m: Matrix;
-      // Constraint handles have no ink. Their positions are already reflected
-      // in the vertices of the associated paths.
-
+      // Constraint handles have no ink. Most do not affect the frame.
       if (data.word(at) === 0x3a08 && (tag & 0xfe00) === 0x7000) {
         if (sequential) {
-          matrix();
-          points();
+          const transform = matrix(), handles = points();
           if (tag !== 0x7001 && tag !== 0x7002) {
             if (tag < 0x7101 || tag > 0x710d) throw new RangeError();
             take(word() * 8);
             if (tag === 0x7106) take(16); // bounds for two-axis movement
-            if (tag === 0x7108) take(24);
+            if (tag === 0x7108) {
+              take(12); // angular positions
+              const x = int(), y = int(), radius = int();
+              // A standalone rotation control reserves its circular path
+              // in the inline canvas. A group uses its own visible bounds.
+              if (!group && options.stream === "inline" && radius > 0 && handles.length === 1 &&
+                  Math.abs(Math.hypot(handles[0][0] - x, handles[0][1] - y) - radius) <= 1) {
+                const [cx, cy] = apply(transform, [x, y]);
+                const [a, b, c, d] = transform;
+                const dx = radius * Math.hypot(a, c), dy = radius * Math.hypot(b, d);
+                include(identity, [cx - dx, cy - dy]);
+                include(identity, [cx + dx, cy + dy]);
+              }
+            }
             if (tag === 0x7109) take(8);
             if (tag >= 0x710a && tag <= 0x710c) take(4);
           }

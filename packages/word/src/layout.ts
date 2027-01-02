@@ -567,8 +567,17 @@ export function alignTabs(flow: HTMLElement): void {
         if (rects.length) {
           const first = rects[0]!;
           const line = rects.filter(r => Math.abs(r.top - first.top) < Math.max(r.height, first.height) * .6);
-          const start = Math.min(...line.map(r => r.left));
-          followingWidth = Math.max(...line.map(r => r.right)) - start;
+          let start = Math.min(...line.map(r => r.left));
+          let finish = Math.max(...line.map(r => r.right));
+          // A range around a single inline picture excludes both margins.
+          // Align its full advance so the last margin cannot force a wrap.
+          const picture = rects.length === 1 && !tab.nextSibling ? tab.parentElement?.nextElementSibling : null;
+          if (picture?.tagName === "IMG") {
+            const style = getComputedStyle(picture);
+            start -= parseFloat(style.marginLeft) || 0;
+            finish += parseFloat(style.marginRight) || 0;
+          }
+          followingWidth = finish - start;
           // A zero-width tab can remain at the end of the preceding
           // line when the trailing field wraps. Let the tab move with
           // its field and use that line's actual indent.

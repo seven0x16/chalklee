@@ -708,7 +708,8 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
           answerHeight, ...(answerHeight ? { answerMinimum, answerLocked, answerExpand, answerWritten } : {}),
           metrics, font: printFont, frame, spacing: style?.spacing, vertical: style?.vertical,
           mathRuns: mathRuns.length ? mathRuns : undefined, leading: paragraphLength(size, leading),
-          role: style?.type ?? 0, illustrated: style?.illustrated, edge: style?.edge };
+          // A caption can carry its own frame even without a numbered paragraph style.
+          role: style?.type ?? 0, illustrated: header?.illustrated || style?.illustrated, edge: style?.edge ?? header?.edge };
         const cap = style?.dropCap && details?.dropCaps.get(style.dropCap);
         if (block.print && cap) {
           const font = cap.font === undefined ? undefined : drawingStyles.fonts.get(cap.font);
@@ -953,7 +954,10 @@ function readContent(data: Binary, directory: Directory, sequence?: ReturnType<t
       }
     }
   }
-  const blank = !blocks.length && masters?.length && masters.every(master => master.empty);
+  // A verified empty text frame can still have paragraphs for captions
+  // or borders. Keep them with their master without accepting placeholder text.
+  const blank = masters?.length && masters.every(master => master.empty) &&
+    blocks.every(block => block.kind === "paragraph" && !block.inlines.length);
   if (!blank && !blocks.some(block => block.kind === "table" || block.inlines.some(i => i.kind !== "text" || !i.text.startsWith("[待核对]")))) throw new RangeError();
   // A trailing paragraph gap has no following content to separate.
   // Do not let the fallback line spacing create a blank final sheet.

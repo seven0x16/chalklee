@@ -286,6 +286,18 @@ describe("EE canvas records", () => {
     expect(svg).toContain('cx="300"');
   });
 
+  it("reserves a standalone rotation path in an inline frame without drawing the handle", () => {
+    const rotation = (radius: number) => [...word(0x3a08), ...zero(4), ...word(65535), ...word(0x7108),
+      0x39, ...[2, .5, -10, 5].flatMap(float), ...vertices([0, 1000]), ...word(0), ...zero(12),
+      ...[1000, 1000, radius].flatMap(int)];
+    const svg = render(canvas([dot, rotation(1000)]));
+    expect(svg).toContain('viewBox="-10 5 4000 1000"');
+    const plain = render(canvas([dot]));
+    expect(svg.slice(svg.indexOf(">"))).toBe(plain.slice(plain.indexOf(">")));
+    expect(render(canvas([dot, group(rotation(1000))]))).toContain('viewBox="100 200 3900 3800"');
+    expect(render(canvas([dot, rotation(60000)]))).toBe(plain);
+  });
+
   it("advances past movement bounds, control points and an independent vertical scale", () => {
     const control = (type: number, fields: number[]) => [...word(0x3a08), 7,0,0,4, ...word(65535), ...word(type),
       0, ...vertices([30,50]), ...vertices([20,40]), ...fields];
