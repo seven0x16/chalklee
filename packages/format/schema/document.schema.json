@@ -15,7 +15,7 @@
   },
   "$defs": {
     "id": { "type": "string", "minLength": 1, "maxLength": 160 },
-    "titleSource": { "type": "string", "pattern": "[$]|\\\\[([]" },
+    "titleSource": { "type": "string", "pattern": "[$]|\\\\(?:\\(|\\[)" },
     "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?$" },
     "nonNegative": { "type": "number", "minimum": 0 },
     "positive": { "type": "number", "exclusiveMinimum": 0 },

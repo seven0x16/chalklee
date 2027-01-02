@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CHALKLEE_STANDARD_APPEARANCE } from "./appearance";
 import { createChalkLeeArchive, createChalkLeeManifest, openChalkLeeArchiveForEditing, openChalkLeeArchiveForReading, readChalkLeeArchive, readChalkLeeArchiveFiles } from "./archive";
 import { chalkLeeSchemaErrors } from "./schema";
+import { CHALKLEE_TITLE_SOURCE_PATTERN } from "./title";
 import { validateChalkLeeSemantics } from "./validate";
 import type { ChalkLeeDocument } from "./types";
 import { chalkLeeDefinesAttribute, chalkLeeDefinesType, chalkLeeUnknownTypes } from "./vocabulary";
@@ -131,6 +132,15 @@ describe("image text in archived papers", () => {
     await expect(createChalkLeeArchive(wrongKind, [asset])).rejects.toThrow("不匹配");
     await expect(createChalkLeeManifest(wrongKind, [asset])).rejects.toThrow("不匹配");
   });
+});
+
+it("recognizes formula starts in titles with both ordinary and nested character classes", () => {
+  // Some tool schema validators treat an unescaped [ inside a character class as another set.
+  for (const flags of ["u", "v"]) {
+    const source = new RegExp(CHALKLEE_TITLE_SOURCE_PATTERN, flags);
+    for (const title of ["求 $x", "求 \\(x", "求 \\[x"]) expect(source.test(title)).toBe(true);
+    for (const title of ["题目 (1)", "题目 [1]", "题目 \\x"]) expect(source.test(title)).toBe(false);
+  }
 });
 
 describe("files from later versions", () => {
