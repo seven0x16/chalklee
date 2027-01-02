@@ -88,8 +88,14 @@ function setTextStyle(el: HTMLElement, style: TextStyle, print = false) {
 }
 function renderImage(inline: Extract<WordInline, { kind: "image" | "image-placeholder" }>, urls: WordAssetUrls, maxHeight?: number): HTMLElement {
   const el = document.createElement(inline.kind === "image" ? "img" : "span");
-  if (inline.kind === "image") { (el as HTMLImageElement).src = assetUrl(urls, inline.asset) ?? ""; (el as HTMLImageElement).alt = inline.alt; }
-  else {
+  if (inline.kind === "image") {
+    (el as HTMLImageElement).src = assetUrl(urls, inline.asset) ?? "";
+    (el as HTMLImageElement).alt = inline.alt;
+    if (inline.crop) {
+      const { top, right, bottom, left } = inline.crop;
+      el.style.setProperty("object-view-box", `inset(${top * 100}% ${right * 100}% ${bottom * 100}% ${left * 100}%)`);
+    }
+  } else {
     el.className = "chalk-word-image-placeholder"; el.setAttribute("role", "img");
     el.setAttribute("aria-label", `${inline.alt}未显示`); el.title = `${inline.alt}未显示`;
     const label = document.createElement("span"); label.textContent = "配图未显示"; el.append(label);

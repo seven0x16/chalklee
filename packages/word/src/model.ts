@@ -40,10 +40,13 @@ export interface WordPrintGlyph {
   style?: TextStyle;
 }
 
+/** Insets as fractions of the source picture. Negative insets extend its bounds. */
+export interface WordImageCrop { left: number; top: number; right: number; bottom: number }
+
 export type WordInline =
   | { kind: "text"; text: string; style: TextStyle; printFrame?: WordTextFrame; printChoice?: { length: number; text: string };
       noteRef?: string; noteLabel?: string; printGlyph?: WordPrintGlyph }
-  | { kind: "image"; asset: number; width?: number; height?: number; alt: string; mathType?: boolean; frameInset?: number;
+  | { kind: "image"; asset: number; width?: number; height?: number; alt: string; crop?: WordImageCrop; mathType?: boolean; frameInset?: number;
       /** Inline canvas alignment code, or an explicit descent encoded as -(units + 1). */
       printBaseline?: number }
   | { kind: "image-placeholder"; width?: number; height?: number; alt: string; mathType?: boolean }

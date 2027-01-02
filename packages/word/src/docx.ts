@@ -4,7 +4,7 @@ import { child, children, descendants, enabled, readXml, text, value, type XmlNo
 import { mathMl } from "./math";
 import { ommlToLatex } from "./latex";
 import { readMathTypeEquation, type MathTypeEquation } from "./mathtype";
-import { imageDisplaySize } from "./imageSize";
+import { imageCrop, imageDisplaySize } from "./imageSize";
 import { formatChineseCounting, formatWordNumber, pageField, paragraphLineSpacing, wordNumberFormat } from "./format";
 import { createThemeResolver, type WordTheme } from "./theme";
 import { readBorders } from "./borders";
@@ -196,13 +196,15 @@ export async function parseDocx(bytes: Uint8Array, options: { includeEquations?:
   async function imageSource(node: XmlNode, rels: Map<string, Relation>) {
     const refs = [...descendants(node, "svgBlip"), ...descendants(node, "blip"), ...descendants(node, "imagedata")];
     const stretch = descendants(node, "stretch").length > 0 || descendants(node, "imagedata").length > 0;
-    let partial: { part: string; key: string; data: NonNullable<Awaited<ReturnType<typeof readImage>>> } | undefined;
+    let partial: { ref: XmlNode; key: string; data: NonNullable<Awaited<ReturnType<typeof readImage>>> } | undefined;
     for (const ref of refs) {
       const rel = rels.get(ref.attrs.embed ?? ref.attrs.id ?? "");
       if (!rel || rel.external || !rel.part) continue;
       const data = await readImage(rel.part, stretch); if (!data) continue;
       // A complete raster preview is preferable to a vector with omitted features.
-      if (data.partial) partial ??= { part: rel.part, key: imageKey(rel.part, stretch), data }; else return { part: rel.part, key: imageKey(rel.part, stretch), data };
+      const source = { ref, key: imageKey(rel.part, stretch), data };
+      if (!data.partial) return source;
+      partial ??= source;
     }
     return partial;
   }
@@ -262,7 +264,8 @@ export async function parseDocx(bytes: Uint8Array, options: { includeEquations?:
     if (asset === undefined) {
       asset = assets.length; assets.push({ bytes: source.data.bytes, mime: source.data.mime }); assetIds.set(source.key, asset);
     }
-    return { kind: "image", asset, alt, ...imageDisplaySize(node), ...equationFallback };
+    const crop = imageCrop(node, source.ref);
+    return { kind: "image", asset, alt, ...imageDisplaySize(node), ...(crop && { crop }), ...equationFallback };
   }
   async function blocks(parent: XmlNode, rels: Map<string, Relation>, depth = 0): Promise<WordBlock[]> {
     if (depth > 32) throw new Error("Word 表格嵌套过深。");

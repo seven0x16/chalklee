@@ -251,22 +251,30 @@ export async function prepareImport(sourcePath: string, data: ArrayBuffer, signa
     try {
       image.src = url;
       await image.decode(); check();
+      // Crop at source resolution before limiting the output size. Round both edges
+      // to pixel boundaries so that hidden lettering cannot bleed into the figure.
+      const { crop } = asset;
+      const x = crop ? Math.round(image.naturalWidth * crop.left) : 0;
+      const y = crop ? Math.round(image.naturalHeight * crop.top) : 0;
+      const sourceWidth = crop ? Math.max(1, Math.round(image.naturalWidth * (1 - crop.right)) - x) : image.naturalWidth;
+      const sourceHeight = crop ? Math.max(1, Math.round(image.naturalHeight * (1 - crop.bottom)) - y) : image.naturalHeight;
       // A vector form can contain fine lettering across an entire sheet.
       // Rasterize it once at print resolution, bounded like a printed figure.
       const paper = asset.mime === "image/svg+xml" ? sheet : undefined;
       const scale = paper ? Math.min(300 / 72, IMPORT_PDF_FIGURE_MAX_PIXELS / Math.max(paper.widthPt, paper.heightPt))
-        : Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight));
-      canvas.width = Math.max(1, Math.round((paper?.widthPt ?? image.naturalWidth) * scale));
-      canvas.height = Math.max(1, Math.round((paper?.heightPt ?? image.naturalHeight) * scale));
+        : Math.min(1, 1800 / Math.max(sourceWidth, sourceHeight));
+      canvas.width = Math.max(1, Math.round((paper?.widthPt ?? sourceWidth) * scale));
+      canvas.height = Math.max(1, Math.round((paper?.heightPt ?? sourceHeight) * scale));
       const context = canvas.getContext("2d")!;
       if (role === "formula-preview") { context.fillStyle = "#fff"; context.fillRect(0, 0, canvas.width, canvas.height); }
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      if (crop) context.drawImage(image, x, y, sourceWidth, sourceHeight, 0, 0, canvas.width, canvas.height);
+      else context.drawImage(image, 0, 0, canvas.width, canvas.height);
       // Inspect at original resolution: downsampling can erase a small real mark.
       // An animation's lettering may be outside the initial viewport or white on a transparent layer.
       if (!hasLabels && scale === 1 && role !== "formula-preview" && !hasVisibleImagePixels(context.getImageData(0, 0, canvas.width, canvas.height).data)) return null;
       // A size written with the picture is in CSS pixels; its own is at the resolution its file records.
       const own = width === undefined && height === undefined ? imagePointsPerPixel(asset.bytes) : .75;
-      return { dataUrl: canvas.toDataURL("image/png"), widthPt: width !== undefined ? width * .75 : image.naturalWidth * own, heightPt: height !== undefined ? height * .75 : image.naturalHeight * own, ...(role ? { role } : {}) };
+      return { dataUrl: canvas.toDataURL("image/png"), widthPt: width !== undefined ? width * .75 : sourceWidth * own, heightPt: height !== undefined ? height * .75 : sourceHeight * own, ...(role ? { role } : {}) };
     } finally {
       // A print-resolution sheet can hold tens of megabytes. Release
       // its bitmap before the next sheet, including on cancellation.

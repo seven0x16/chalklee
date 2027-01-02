@@ -267,6 +267,23 @@ describe("independent Word readers", () => {
     expect(model.sections[0]!.blocks[1]).toMatchObject({ kind: "table", width: 230, align: "center", padding: { top: 8, bottom: 8 } });
   });
 
+  it("keeps picture crops on each placement, including floating pictures and negative insets", async () => {
+    const picture = (tag: "inline" | "anchor", edges: string) => `<w:drawing><wp:${tag}><wp:extent cx="914400" cy="457200"/>
+      <a:blipFill><a:blip r:embed="pic"/><a:srcRect ${edges}/><a:stretch><a:fillRect/></a:stretch></a:blipFill>
+      </wp:${tag}></w:drawing>`;
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const bytes = await docx(`<w:p><w:r>${picture("inline", 'l="12500" b="5%"')}${picture("anchor", 't="-1" r="25000"')}
+      ${picture("inline", "")}${picture("inline", 'l="60000" r="40000"')}</w:r></w:p>`, {
+      "word/_rels/document.xml.rels": '<Relationships><Relationship Id="pic" Target="media/a.png"/></Relationships>', "word/media/a.png": png
+    });
+    const model = await parseWord(bytes), p = paragraphs(model)[0]!;
+    expect(model.assets).toEqual([{ bytes: png, mime: "image/png" }]);
+    expect(p.inlines[0]).toMatchObject({ kind: "image", asset: 0, width: 96, height: 48, crop: { left: .125, top: 0, right: 0, bottom: .05 } });
+    expect(p.drawings?.[0]?.content).toMatchObject({ kind: "image", asset: 0, crop: { left: 0, top: -.00001, right: .25, bottom: 0 } });
+    expect(p.inlines.slice(1)).toMatchObject([{ kind: "image" }, { kind: "image" }]);
+    for (const image of p.inlines.slice(1)) expect(image).not.toHaveProperty("crop");
+  });
+
   it("renders only one representation of an alternate drawing and keeps page-count fields dynamic", async () => {
     const bytes = await docx('<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:extent cx="457200" cy="228600"/><a:blip r:embed="pic"/></w:drawing></mc:Choice><mc:Fallback><w:pict><v:shape style="width:36pt;height:18pt"><v:imagedata r:id="pic"/></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r><w:fldSimple w:instr="NUMPAGES"><w:r><w:t>999</w:t></w:r></w:fldSimple></w:p>', {
       "word/_rels/document.xml.rels": '<Relationships><Relationship Id="pic" Target="media/a.png"/></Relationships>', "word/media/a.png": new Uint8Array([137, 80, 78, 71])

@@ -1,4 +1,19 @@
-import { descendants, type XmlNode } from "./xml";
+import type { WordImageCrop } from "./model";
+import { child, descendants, type XmlNode } from "./xml";
+
+/** DrawingML stores the visible rectangle on each use of the picture, independently of its paper size. */
+export function imageCrop(node: XmlNode, ref: XmlNode): WordImageCrop | undefined {
+  const fill = descendants(node, "blipFill").find(n => descendants(n, ref.name).includes(ref));
+  const rect = child(fill, "srcRect");
+  if (!rect) return;
+  const fraction = (value = "0") => value.endsWith("%") ? Number(value.slice(0, -1)) / 100 : Number(value) / 100000;
+  const { l, t, r, b } = rect.attrs;
+  const left = fraction(l), top = fraction(t), right = fraction(r), bottom = fraction(b);
+  const edges = [left, top, right, bottom];
+  if (!edges.some(Boolean) || edges.some(n => !Number.isFinite(n) || Math.abs(n) > 10)
+    || left + right >= 1 || top + bottom >= 1) return;
+  return { left, top, right, bottom };
+}
 
 /** VML stores display size in physical units, independently of the embedded bitmap's resolution. */
 function lengthPx(value: string | undefined): number | undefined {

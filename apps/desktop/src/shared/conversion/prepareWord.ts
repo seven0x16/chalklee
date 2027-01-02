@@ -8,14 +8,14 @@ import { wordSourceText, chunkWordSourceBlocks, joinWrappedLines, normalizeNumbe
 import { expandWordAnswerSources } from "./answerText";
 import { eeInterleavedParts, eeNoteRefs, eePromptPrefix, eeResponseSheets, eeTypedPrompts, eeWrittenExercises } from "./eeParagraphs";
 import { compileOptionalSplitRules, questionStartAt } from "./splitRules";
-import { parseWord, type WordAsset, type WordBlock, type WordCell, type WordDocument, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
+import { parseWord, type WordAsset, type WordBlock, type WordCell, type WordDocument, type WordImageCrop, type WordInline, type WordParagraph, type WordTable } from "@chalklee/word";
 
 const answerLabelLine = (content: ChalkLeeInlineNode[]) => {
   const text = content.map(node => node.type === "text" ? node.text : "").join("").replace(/^\s*\d{1,3}\s*[.．、]\s*/, "");
   return wordAnswerLabel.test(text) || wordAnalysisLabel.test(text);
 };
 
-export type ImportWordImage = (asset: WordAsset, width?: number, height?: number, role?: ImportImage["role"],
+export type ImportWordImage = (asset: WordAsset & { crop?: WordImageCrop }, width?: number, height?: number, role?: ImportImage["role"],
   sheet?: { widthPt: number; heightPt: number }, hasLabels?: boolean) => Promise<Omit<ImportImage, "id"> | null>;
 
 /** Convert the read-only Word model into content references, preserving the original bytes. */
@@ -77,15 +77,17 @@ export async function prepareStructuredImport(result: PreparedImport, document: 
   const contentWidthPt = (form?.widthPt ?? 595.28) - result.page.marginsPt.left - result.page.marginsPt.right;
   const decorative = (image: { width?: number; height?: number }) => (image.width ?? 8) < 4 || (image.height ?? 8) < 4;
   const addImage = async (image: Extract<WordInline, { kind: "image" }>): Promise<string | null> => {
-    const key = image.asset + ":" + Boolean(image.mathType), known = imageIds.get(key);
-    if (imageIds.has(key)) return known!;
+    // A single embedded picture can supply several different figures on the paper.
+    const key = JSON.stringify([image.asset, !!image.mathType, image.crop]);
+    if (imageIds.has(key)) return imageIds.get(key)!;
     const asset = document.assets[image.asset];
     if (!asset) throw new Error("原稿配图数据缺失。");
     const svg = document.format === "wsd" && asset.mime === "image/svg+xml" ? new TextDecoder().decode(asset.bytes) : undefined;
     const text = svg ? chalkLeeSvgText(svg) : [];
+    const picture = image.crop ? { ...asset, crop: image.crop } : asset;
     let decoded = form
-      ? await readImage(asset, form.widthPt / .75, form.heightPt / .75, "inline-image", form, !!text.length)
-      : await readImage(asset, image.width, image.height, image.mathType ? "formula-preview" : "inline-image", undefined, !!text.length);
+      ? await readImage(picture, form.widthPt / .75, form.heightPt / .75, "inline-image", form, !!text.length)
+      : await readImage(picture, image.width, image.height, image.mathType ? "formula-preview" : "inline-image", undefined, !!text.length);
     signal.throwIfAborted();
     if (decoded === null) { imageIds.set(key, null); return null; }
     const assetId = "source_image_" + (images.length + 1);

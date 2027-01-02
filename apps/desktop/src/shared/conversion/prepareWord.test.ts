@@ -347,6 +347,25 @@ describe("Word conversion through the shared Word reader", () => {
     expect(result.warnings.length).toBeGreaterThan(0);
   });
 
+  it("imports different views of one picture separately and reuses matching crops", async () => {
+    const picture = (edges: string) => `<w:drawing><wp:inline><wp:extent cx="609600" cy="609600"/>
+      <pic:blipFill><a:blip r:embed="pair"/><a:srcRect ${edges}/></pic:blipFill></wp:inline></w:drawing>`;
+    const left = picture('r="50000"'), right = picture('l="50%"');
+    const bytes = await source(`<w:p><w:r>${left}${right}${picture("")}${left}</w:r></w:p>`, {
+      "word/_rels/document.xml.rels": '<Relationships><Relationship Id="pair" Target="media/pair.png"/></Relationships>',
+      "word/media/pair.png": png
+    });
+    const read = vi.fn(image), result = await convert(bytes, read);
+    expect(read.mock.calls.map(([asset]) => asset.crop)).toEqual([
+      { left: 0, top: 0, right: .5, bottom: 0 }, { left: .5, top: 0, right: 0, bottom: 0 }, undefined
+    ]);
+    const ids = result.units.flatMap(unit => unit.images.map(i => i.id));
+    expect(new Set(ids).size).toBe(3);
+    const pictures = nodes(result.units.flatMap(unit => unit.blocks)).filter(n => n.type === "imageInline");
+    expect(pictures.map(n => n.attrs.assetId)).toEqual([ids[0], ids[1], ids[2], ids[0]]);
+    expect(pictures.map(n => n.attrs.widthPt)).toEqual([48, 48, 48, 48]);
+  });
+
   it("omits verified blank pictures without leaving empty paragraphs or changing neighboring text", async () => {
     const picture = '<w:p><w:r><w:pict><v:shape style="width:28pt;height:34pt"><v:imagedata r:id="image"/></v:shape></w:pict></w:r></w:p>';
     const bytes = await source(p("Paper title") + picture + picture + p("English examination"), {
